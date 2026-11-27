@@ -1,24 +1,20 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { 
-  ArrowLeftRight, 
-  RotateCw, 
-  TrendingUp, 
+  ArrowRightLeft, 
+  RefreshCw, 
   TrendingDown, 
-  Calculator, 
-  Banknote, 
-  Coins, 
-  Info, 
-  Receipt, 
   Plus, 
-  Trash2 
+  Trash2, 
+  Calculator, 
+  Info, 
+  Package, 
+  CheckCircle2, 
+  AlertTriangle,
+  Smartphone,
+  Building2,
+  Plane,
+  Hotel
 } from 'lucide-react';
-
-// Default / fallback interbank reference exchange rates (relative to 1 USD)
-const FALLBACK_RATES = {
-  USD: 1.0,
-  INR: 86.85,    // 1 USD ~ 86.85 INR
-  VND: 25420.0,  // 1 USD ~ 25,420 VND
-};
 
 const CURRENCIES = [
   { code: 'INR', name: 'Indian Rupee', symbol: '₹', flag: '🇮🇳' },
@@ -26,76 +22,83 @@ const CURRENCIES = [
   { code: 'VND', name: 'Vietnamese Dong', symbol: '₫', flag: '🇻🇳' },
 ];
 
-// Standard denominations per currency
-const STANDARD_DENOMINATIONS = {
+const STANDARD_NOTES = {
   USD: [100, 50, 20, 10, 5, 2, 1],
   INR: [500, 200, 100, 50, 20, 10],
-  VND: [500000, 200000, 100000, 50000, 20000, 10000],
+  VND: [500000, 200000, 100000, 50000, 20000, 10000, 5000, 2000, 1000],
+};
+
+const DEFAULT_RATES = {
+  USD: 1.0,
+  INR: 86.85,
+  VND: 25420.0,
 };
 
 export default function App() {
-  // Live rates state
-  const [rates, setRates] = useState(FALLBACK_RATES);
-  const [lastUpdated, setLastUpdated] = useState(null);
-  const [isLoadingRates, setIsLoadingRates] = useState(false);
-  const [rateError, setRateError] = useState(null);
+  // Navigation tabs
+  const [activeTab, setActiveTab] = useState('notes'); // 'notes', 'bundle', 'quick'
 
-  // Reference bar reverse toggle
-  const [invertReference, setInvertReference] = useState(false);
+  // Live Rates State
+  const [rates, setRates] = useState(DEFAULT_RATES);
+  const [loadingRates, setLoadingRates] = useState(false);
+  const [ratesLastUpdated, setRatesLastUpdated] = useState(null);
+  const [invertTicker, setInvertTicker] = useState(false);
 
-  // Core Calculator Configuration
-  const [actionType, setActionType] = useState('buy'); // 'buy' or 'sell'
+  // Tab 1: Single/Notes Calculator State
+  const [tradeAction, setTradeAction] = useState('buy'); // 'buy' or 'sell'
   const [sourceCurrency, setSourceCurrency] = useState('INR');
   const [targetCurrency, setTargetCurrency] = useState('USD');
-  const [rateMode, setRateMode] = useState('single'); // 'single' or 'tiered'
+  const [rateMode, setRateMode] = useState('tiered'); // 'single' or 'tiered'
+  const [singleRate, setSingleRate] = useState('87.50');
+  const [singleAmount, setSingleAmount] = useState('50000');
 
-  // Single Rate Mode Inputs
-  const [singleAmount, setSingleAmount] = useState(50000); // Amount in Source Currency if buying, or Target if selling
-  const [singleRate, setSingleRate] = useState(87.50);     // Quoted exchange rate
-
-  // Dynamic Tiered Note Batches
-  // Each batch is an item: { id, denom, count, rate }
+  // Dynamic Note Batches
   const [noteBatches, setNoteBatches] = useState([
     { id: 1, denom: 100, count: 5, rate: 25650 },
-    { id: 2, denom: 100, count: 2, rate: 25200 },
+    { id: 2, denom: 100, count: 2, rate: 25100 },
     { id: 3, denom: 50, count: 2, rate: 25550 },
-    { id: 4, denom: 20, count: 5, rate: 24900 },
   ]);
 
-  // Fees & Extra Charges
-  const [serviceFee, setServiceFee] = useState(150);      // Flat service fee in source currency
-  const [gstAmount, setGstAmount] = useState(90);         // Editable GST amount
-  const [otherCharges, setOtherCharges] = useState(0);    // Any courier / doorstep fee
+  // Fee state
+  const [serviceFee, setServiceFee] = useState('150');
+  const [gstAmount, setGstAmount] = useState('90');
+  const [otherCharges, setOtherCharges] = useState('0');
 
-  // Quick street pocket converter state
-  const [pocketAmount, setPocketAmount] = useState(500000);
-  const [pocketFrom, setPocketFrom] = useState('VND');
-  const [pocketTo, setPocketTo] = useState('INR');
+  // Tab 2: Multi-Currency Bundle Planner State
+  const [bundleItems, setBundleItems] = useState([
+    { id: 1, currency: 'USD', targetAmount: 400, rate: 87.50 },
+    { id: 2, currency: 'VND', targetAmount: 2000000, rate: 0.00365 },
+  ]);
+  const [bundleServiceFee, setBundleServiceFee] = useState('200');
+  const [bundleGst, setBundleGst] = useState('76');
+  const [bundleOtherCharges, setBundleOtherCharges] = useState('0');
 
-  // Fetch real-time exchange rates
+  // Tab 3: Quick Converter State
+  const [quickAmount, setQuickAmount] = useState('100');
+  const [quickFrom, setQuickFrom] = useState('USD');
+  const [quickTo, setQuickTo] = useState('VND');
+
+  // Fetch Live Rates
   const fetchLiveRates = async () => {
-    setIsLoadingRates(true);
-    setRateError(null);
+    setLoadingRates(true);
     try {
-      const response = await fetch('https://open.er-api.com/v6/latest/USD');
-      const data = await response.json();
+      const res = await fetch('https://open.er-api.com/v6/latest/USD');
+      if (!res.ok) throw new Error('Network response not ok');
+      const data = await res.json();
       if (data && data.rates) {
         setRates({
           USD: 1.0,
-          INR: parseFloat(data.rates.INR) || FALLBACK_RATES.INR,
-          VND: parseFloat(data.rates.VND) || FALLBACK_RATES.VND,
+          INR: parseFloat(data.rates.INR.toFixed(2)),
+          VND: parseFloat(data.rates.VND.toFixed(1)),
         });
-        setLastUpdated(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
-      } else {
-        throw new Error('Invalid rate response');
+        setRatesLastUpdated(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
       }
     } catch (err) {
-      console.warn('Using fallback FX rates:', err?.message);
-      setRates(FALLBACK_RATES);
-      setRateError('Using estimated baseline rates.');
-      setLastUpdated(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      console.warn('Using default fallback rates due to API fetch failure:', err);
+      setRates(DEFAULT_RATES);
+      setRatesLastUpdated('Fallback');
     } finally {
-      setIsLoadingRates(false);
+      setLoadingRates(false);
     }
   };
 
@@ -103,117 +106,112 @@ export default function App() {
     fetchLiveRates();
   }, []);
 
-  // Compute live fair benchmark rate for the current pair
-  const liveInterbankRate = useMemo(() => {
-    if (sourceCurrency === targetCurrency) return 1.0;
-    const fromUSD = rates[sourceCurrency] || 1;
-    const toUSD = rates[targetCurrency] || 1;
-    // Units of target currency per 1 source currency
-    return toUSD / fromUSD;
-  }, [rates, sourceCurrency, targetCurrency]);
-
-  // Ensure Source and Target are distinct
-  const handleSourceChange = (newSource) => {
-    if (newSource === targetCurrency) {
-      setTargetCurrency(sourceCurrency);
-    }
-    setSourceCurrency(newSource);
+  // Compute fair interbank rate for the selected pair
+  const getInterbankFairRate = (from, to) => {
+    if (from === to) return 1.0;
+    const fromToUsd = rates[from] || 1.0;
+    const toToUsd = rates[to] || 1.0;
+    // 1 From in To
+    return toToUsd / fromToUsd;
   };
 
-  const handleTargetChange = (newTarget) => {
-    if (newTarget === sourceCurrency) {
-      setSourceCurrency(targetCurrency);
-    }
-    setTargetCurrency(newTarget);
-  };
+  const interbankRate = useMemo(() => {
+    return getInterbankFairRate(sourceCurrency, targetCurrency);
+  }, [sourceCurrency, targetCurrency, rates]);
 
-  const handleSwapCurrencies = () => {
-    const temp = sourceCurrency;
-    setSourceCurrency(targetCurrency);
-    setTargetCurrency(temp);
-  };
+  // Determine note currency based on mode
+  const noteCurrency = tradeAction === 'buy' ? targetCurrency : sourceCurrency;
 
-  // Determine what currency the notes are physically in
-  const notesCurrency = useMemo(() => {
-    if (sourceCurrency === 'USD' || targetCurrency === 'USD') return 'USD';
-    return sourceCurrency;
-  }, [sourceCurrency, targetCurrency]);
+  // Rate Unit Label Helper
+  const rateUnitLabel = `Price of 1 ${noteCurrency} in ${tradeAction === 'buy' ? sourceCurrency : targetCurrency}`;
 
-  const notesSymbol = CURRENCIES.find(c => c.code === notesCurrency)?.symbol || '$';
-  const sourceSymbol = CURRENCIES.find(c => c.code === sourceCurrency)?.symbol || '';
-  const targetSymbol = CURRENCIES.find(c => c.code === targetCurrency)?.symbol || '';
+  // Multi-Currency Bundle Calculation
+  const bundleCalculation = useMemo(() => {
+    let totalBaseInr = 0;
+    let totalFairInr = 0;
 
-  // Clear descriptive Rate column header: "Price of 1 [Notes Currency] in [Target/Other Currency]"
-  const rateUnitLabel = useMemo(() => {
-    if (notesCurrency === 'USD' && (targetCurrency === 'VND' || sourceCurrency === 'VND')) {
-      return 'Price of 1 USD in VND';
-    }
-    if (notesCurrency === 'USD' && (targetCurrency === 'INR' || sourceCurrency === 'INR')) {
-      return 'Price of 1 USD in INR';
-    }
-    if (notesCurrency === 'INR' && targetCurrency === 'USD') {
-      return 'Price of 1 INR in USD';
-    }
-    if (notesCurrency === 'INR' && targetCurrency === 'VND') {
-      return 'Price of 1 INR in VND';
-    }
-    if (notesCurrency === 'VND') {
-      return `Price of 1 VND in ${targetCurrency}`;
-    }
-    return `Price of 1 ${notesCurrency} in ${targetCurrency}`;
-  }, [notesCurrency, sourceCurrency, targetCurrency]);
+    const itemsWithCost = bundleItems.map((item) => {
+      const amt = Number(item.targetAmount) || 0;
+      const rate = Number(item.rate) || 0;
+      const inrCost = amt * rate;
+      totalBaseInr += inrCost;
 
-  // Dynamic Batch Handlers
-  const handleAddBatch = () => {
-    const standardList = STANDARD_DENOMINATIONS[notesCurrency] || [100, 50, 20, 10];
-    const defaultDenom = standardList[0] || 100;
-    const defaultRate = noteBatches.length > 0 ? noteBatches[0].rate : 1;
-    setNoteBatches([
-      ...noteBatches,
-      {
-        id: Date.now(),
-        denom: defaultDenom,
-        count: 1,
-        rate: defaultRate,
+      // Compute Fair Interbank INR cost
+      let fairRateInr = rates.INR;
+      if (item.currency === 'USD') {
+        fairRateInr = rates.INR;
+      } else if (item.currency === 'VND') {
+        fairRateInr = rates.VND > 0 ? rates.INR / rates.VND : 0;
+      } else if (item.currency === 'INR') {
+        fairRateInr = 1.0;
       }
-    ]);
-  };
 
-  const handleRemoveBatch = (id) => {
-    if (noteBatches.length <= 1) return;
-    setNoteBatches(noteBatches.filter(b => b.id !== id));
-  };
+      const fairCost = amt * fairRateInr;
+      totalFairInr += fairCost;
 
-  const handleBatchChange = (id, field, value) => {
-    setNoteBatches(noteBatches.map(b => {
-      if (b.id === id) {
-        return { ...b, [field]: value };
-      }
-      return b;
-    }));
-  };
+      const itemLoss = inrCost - fairCost;
+      const itemLossPct = fairCost > 0 ? (itemLoss / fairCost) * 100 : 0;
 
-  // Calculations for Tiered Notes
-  const tieredTotals = useMemo(() => {
+      return {
+        ...item,
+        inrCost,
+        fairCost,
+        fairRateInr,
+        itemLoss,
+        itemLossPct,
+      };
+    });
+
+    const autoGst = parseFloat(((totalBaseInr * 0.18) / 100).toFixed(2));
+    const fees = (Number(bundleServiceFee) || 0) + (Number(bundleGst) || 0) + (Number(bundleOtherCharges) || 0);
+    const grandTotalInr = totalBaseInr + fees;
+
+    // Pure Conversion Spread Loss (Excluding GST & fees)
+    const diff = totalBaseInr - totalFairInr;
+    const isFavorable = diff <= 0;
+    const pureSpreadLoss = Math.abs(diff);
+    const pureSpreadPercent = totalFairInr > 0 ? (pureSpreadLoss / totalFairInr) * 100 : 0;
+
+    return {
+      itemsWithCost,
+      totalBaseInr,
+      totalFairInr,
+      autoGst,
+      grandTotalInr,
+      pureSpreadLoss,
+      pureSpreadPercent,
+      isFavorable,
+    };
+  }, [bundleItems, bundleServiceFee, bundleGst, bundleOtherCharges, rates]);
+
+  // Tiered Notes Calculations
+  const tieredCalculation = useMemo(() => {
     let totalNotesCount = 0;
     let totalFaceValue = 0;
     let totalConvertedYield = 0;
 
-    noteBatches.forEach(batch => {
-      const count = Number(batch.count) || 0;
-      const denom = Number(batch.denom) || 0;
-      const rate = Number(batch.rate) || 0;
-      const faceVal = count * denom;
-      const yieldAmt = faceVal * rate;
+    const rows = noteBatches.map((b) => {
+      const denom = Number(b.denom) || 0;
+      const count = Number(b.count) || 0;
+      const rate = Number(b.rate) || 0;
+      const faceVal = denom * count;
+      const converted = faceVal * rate;
 
       totalNotesCount += count;
       totalFaceValue += faceVal;
-      totalConvertedYield += yieldAmt;
+      totalConvertedYield += converted;
+
+      return {
+        ...b,
+        faceVal,
+        converted,
+      };
     });
 
     const weightedAvgRate = totalFaceValue > 0 ? totalConvertedYield / totalFaceValue : 0;
 
     return {
+      rows,
       totalNotesCount,
       totalFaceValue,
       totalConvertedYield,
@@ -221,1127 +219,1354 @@ export default function App() {
     };
   }, [noteBatches]);
 
-  // Unified Conversion Computation
-  const calculation = useMemo(() => {
-    let baseSourcePaid = 0;
-    let baseTargetReceived = 0;
-    let effectiveRate = 0;
+  // Single/Uniform Rate Calculations
+  const singleCalculation = useMemo(() => {
+    const amt = Number(singleAmount) || 0;
+    const r = Number(singleRate) || 0;
+    let convertedYield = 0;
 
-    if (rateMode === 'single') {
-      const amt = Number(singleAmount) || 0;
-      const rate = Number(singleRate) || 1;
-
-      if (actionType === 'buy') {
-        if (sourceCurrency === 'INR' && targetCurrency === 'USD') {
-          baseSourcePaid = amt;
-          baseTargetReceived = rate > 0 ? amt / rate : 0;
-          effectiveRate = rate;
-        } else if (sourceCurrency === 'USD' && targetCurrency === 'VND') {
-          baseSourcePaid = amt;
-          baseTargetReceived = amt * rate;
-          effectiveRate = rate;
-        } else {
-          baseSourcePaid = amt;
-          baseTargetReceived = amt * rate;
-          effectiveRate = rate;
-        }
+    if (r > 0) {
+      if (tradeAction === 'buy') {
+        // Source is INR, buying USD or VND
+        convertedYield = amt / r;
       } else {
-        // Sell / Buyback mode
-        if (sourceCurrency === 'USD' && targetCurrency === 'INR') {
-          baseSourcePaid = amt;
-          baseTargetReceived = amt * rate;
-          effectiveRate = rate;
-        } else if (sourceCurrency === 'VND' && targetCurrency === 'USD') {
-          baseSourcePaid = amt;
-          baseTargetReceived = rate > 0 ? amt / rate : 0;
-          effectiveRate = rate;
-        } else {
-          baseSourcePaid = amt;
-          baseTargetReceived = amt * rate;
-          effectiveRate = rate;
-        }
-      }
-    } else {
-      // Tiered Note Rates Mode
-      if (actionType === 'buy') {
-        if (sourceCurrency === 'INR' && targetCurrency === 'USD') {
-          baseTargetReceived = tieredTotals.totalFaceValue;
-          baseSourcePaid = tieredTotals.totalConvertedYield;
-          effectiveRate = tieredTotals.weightedAvgRate;
-        } else if (sourceCurrency === 'USD' && targetCurrency === 'VND') {
-          baseSourcePaid = tieredTotals.totalFaceValue;
-          baseTargetReceived = tieredTotals.totalConvertedYield;
-          effectiveRate = tieredTotals.weightedAvgRate;
-        } else {
-          baseSourcePaid = tieredTotals.totalFaceValue;
-          baseTargetReceived = tieredTotals.totalConvertedYield;
-          effectiveRate = tieredTotals.weightedAvgRate;
-        }
-      } else {
-        // Sell / Buyback
-        baseSourcePaid = tieredTotals.totalFaceValue;
-        baseTargetReceived = tieredTotals.totalConvertedYield;
-        effectiveRate = tieredTotals.weightedAvgRate;
-      }
-    }
-
-    // Auto GST calculation (Total Base Amount * 0.18%)
-    const autoGstValue = parseFloat(((baseSourcePaid * 0.18) / 100).toFixed(2));
-
-    // Net Out-of-pocket & Final Received in hand
-    const feeTotal = (Number(serviceFee) || 0) + (Number(gstAmount) || 0) + (Number(otherCharges) || 0);
-
-    let totalMoneyToPay = 0;
-    let netInHand = 0;
-
-    if (actionType === 'buy') {
-      totalMoneyToPay = baseSourcePaid + feeTotal;
-      netInHand = baseTargetReceived;
-    } else {
-      totalMoneyToPay = baseSourcePaid;
-      netInHand = Math.max(0, baseTargetReceived - feeTotal);
-    }
-
-    // Pure Dealer Exchange Loss & Spread Analysis (WITHOUT GST and WITHOUT fees)
-    let fairTargetPayout = 0;
-    let fairSourceRequired = 0;
-
-    if (sourceCurrency === 'INR' && targetCurrency === 'USD') {
-      const fairRateUSDINR = rates.INR;
-      fairTargetPayout = fairRateUSDINR > 0 ? baseSourcePaid / fairRateUSDINR : 0;
-      fairSourceRequired = baseTargetReceived * fairRateUSDINR;
-    } else if (sourceCurrency === 'USD' && targetCurrency === 'VND') {
-      const fairRateUSDVND = rates.VND;
-      fairTargetPayout = baseSourcePaid * fairRateUSDVND;
-      fairSourceRequired = fairRateUSDVND > 0 ? baseTargetReceived / fairRateUSDVND : 0;
-    } else {
-      fairTargetPayout = baseSourcePaid * liveInterbankRate;
-      fairSourceRequired = liveInterbankRate > 0 ? baseTargetReceived / liveInterbankRate : 0;
-    }
-
-    // Pure Conversion Loss calculation
-    let pureSpreadLoss = 0;
-    let pureSpreadPercent = 0;
-    let isFavorable = false;
-
-    if (actionType === 'buy') {
-      const diff = baseSourcePaid - fairSourceRequired;
-      if (diff > 0) {
-        pureSpreadLoss = diff;
-        pureSpreadPercent = fairSourceRequired > 0 ? (diff / fairSourceRequired) * 100 : 0;
-      } else {
-        isFavorable = true;
-        pureSpreadLoss = Math.abs(diff);
-        pureSpreadPercent = fairSourceRequired > 0 ? (Math.abs(diff) / fairSourceRequired) * 100 : 0;
-      }
-    } else {
-      const diff = fairTargetPayout - baseTargetReceived;
-      if (diff > 0) {
-        pureSpreadLoss = diff;
-        pureSpreadPercent = fairTargetPayout > 0 ? (diff / fairTargetPayout) * 100 : 0;
-      } else {
-        isFavorable = true;
-        pureSpreadLoss = Math.abs(diff);
-        pureSpreadPercent = fairTargetPayout > 0 ? (Math.abs(diff) / fairTargetPayout) * 100 : 0;
+        // Selling Source to get Target
+        convertedYield = amt * r;
       }
     }
 
     return {
-      baseSourcePaid,
-      baseTargetReceived,
+      amt,
+      r,
+      convertedYield,
+    };
+  }, [singleAmount, singleRate, tradeAction]);
+
+  // Unified Active Trade Calculation
+  const activeTrade = useMemo(() => {
+    let basePaid = 0;
+    let baseReceived = 0;
+    let effectiveRate = 0;
+
+    if (rateMode === 'single') {
+      if (tradeAction === 'buy') {
+        basePaid = singleCalculation.amt;
+        baseReceived = singleCalculation.convertedYield;
+        effectiveRate = singleCalculation.r;
+      } else {
+        basePaid = singleCalculation.amt;
+        baseReceived = singleCalculation.convertedYield;
+        effectiveRate = singleCalculation.r;
+      }
+    } else {
+      // Tiered mode
+      if (tradeAction === 'buy') {
+        basePaid = tieredCalculation.totalConvertedYield;
+        baseReceived = tieredCalculation.totalFaceValue;
+        effectiveRate = tieredCalculation.weightedAvgRate;
+      } else {
+        basePaid = tieredCalculation.totalFaceValue;
+        baseReceived = tieredCalculation.totalConvertedYield;
+        effectiveRate = tieredCalculation.weightedAvgRate;
+      }
+    }
+
+    const fee = Number(serviceFee) || 0;
+    const gst = Number(gstAmount) || 0;
+    const other = Number(otherCharges) || 0;
+    const totalExtraCharges = fee + gst + other;
+
+    let finalNetOutPocket = 0;
+    let finalNetInHand = 0;
+
+    if (tradeAction === 'buy') {
+      finalNetOutPocket = basePaid + totalExtraCharges;
+      finalNetInHand = baseReceived;
+    } else {
+      finalNetOutPocket = basePaid;
+      finalNetInHand = Math.max(0, baseReceived - totalExtraCharges);
+    }
+
+    // Pure Conversion Spread Analysis
+    let fairExpectedValue = 0;
+    let spreadDeficit = 0;
+    let spreadPercent = 0;
+    let isFavorable = false;
+
+    if (tradeAction === 'buy') {
+      // Benchmark fair cost to obtain baseReceived target units
+      const fairRateToPay = interbankRate > 0 ? 1 / interbankRate : 0;
+      fairExpectedValue = baseReceived * fairRateToPay;
+      spreadDeficit = basePaid - fairExpectedValue;
+      spreadPercent = fairExpectedValue > 0 ? (spreadDeficit / fairExpectedValue) * 100 : 0;
+      isFavorable = spreadDeficit <= 0;
+    } else {
+      // Benchmark fair payout when selling basePaid units
+      fairExpectedValue = basePaid * interbankRate;
+      spreadDeficit = fairExpectedValue - baseReceived;
+      spreadPercent = fairExpectedValue > 0 ? (spreadDeficit / fairExpectedValue) * 100 : 0;
+      isFavorable = spreadDeficit <= 0;
+    }
+
+    return {
+      basePaid,
+      baseReceived,
       effectiveRate,
-      autoGstValue,
-      feeTotal,
-      totalMoneyToPay,
-      netInHand,
-      pureSpreadLoss,
-      pureSpreadPercent,
+      fee,
+      gst,
+      other,
+      totalExtraCharges,
+      finalNetOutPocket,
+      finalNetInHand,
+      fairExpectedValue,
+      spreadDeficit: Math.abs(spreadDeficit),
+      spreadPercent: Math.abs(spreadPercent),
       isFavorable,
-      fairTargetPayout,
-      fairSourceRequired,
     };
   }, [
-    actionType,
     rateMode,
-    singleAmount,
-    singleRate,
-    sourceCurrency,
-    targetCurrency,
-    tieredTotals,
+    tradeAction,
+    singleCalculation,
+    tieredCalculation,
     serviceFee,
     gstAmount,
     otherCharges,
-    rates,
-    liveInterbankRate
+    interbankRate,
   ]);
 
-  // Pocket Street Converter Quick Result
-  const pocketResult = useMemo(() => {
-    const amt = Number(pocketAmount) || 0;
-    if (pocketFrom === pocketTo) return amt;
-    const fromUSD = rates[pocketFrom] || 1;
-    const toUSD = rates[pocketTo] || 1;
-    return (amt / fromUSD) * toUSD;
-  }, [pocketAmount, pocketFrom, pocketTo, rates]);
-
-  // Quick Preset Handlers
-  const handlePresetIndiaToUSD = () => {
-    setActionType('buy');
-    setSourceCurrency('INR');
-    setTargetCurrency('USD');
-    setRateMode('single');
-    setSingleAmount(50000);
-    setSingleRate(parseFloat((rates.INR * 1.012).toFixed(2)));
-    setServiceFee(150);
-    const estGst = parseFloat(((50000 * 0.18) / 100).toFixed(2));
-    setGstAmount(estGst);
-  };
-
-  const handlePresetVietnamUSDToVND = () => {
-    setActionType('buy');
-    setSourceCurrency('USD');
-    setTargetCurrency('VND');
-    setRateMode('tiered');
-    setServiceFee(0);
-    setGstAmount(0);
-    setOtherCharges(0);
+  // Handlers for dynamic note rows
+  const addNoteBatch = () => {
+    const defaultDenom = STANDARD_NOTES[noteCurrency]?.[0] || 100;
+    const newId = Date.now();
     setNoteBatches([
-      { id: 1, denom: 100, count: 5, rate: 25680 },
-      { id: 2, denom: 50, count: 2, rate: 25550 },
-      { id: 3, denom: 20, count: 4, rate: 24900 },
-      { id: 4, denom: 10, count: 2, rate: 24800 },
+      ...noteBatches,
+      { id: newId, denom: defaultDenom, count: 1, rate: Number(singleRate) || 25000 },
     ]);
   };
 
+  const removeNoteBatch = (id) => {
+    if (noteBatches.length <= 1) return;
+    setNoteBatches(noteBatches.filter((b) => b.id !== id));
+  };
+
+  const updateNoteBatch = (id, field, value) => {
+    setNoteBatches(
+      noteBatches.map((b) => (b.id === id ? { ...b, [field]: value } : b))
+    );
+  };
+
+  // Bundle handlers
+  const addBundleItem = () => {
+    const newId = Date.now();
+    setBundleItems([
+      ...bundleItems,
+      { id: newId, currency: 'USD', targetAmount: 100, rate: rates.INR || 87.0 },
+    ]);
+  };
+
+  const removeBundleItem = (id) => {
+    if (bundleItems.length <= 1) return;
+    setBundleItems(bundleItems.filter((i) => i.id !== id));
+  };
+
+  const updateBundleItem = (id, field, val) => {
+    setBundleItems(
+      bundleItems.map((i) => (i.id === id ? { ...i, [field]: val } : i))
+    );
+  };
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 font-sans antialiased selection:bg-emerald-500 selection:text-white pb-16">
-      
-      {/* ================= TOP BRANDING & ACTIONS (SCROLLS AWAY NATURALLY) ================= */}
-      <header className="bg-white border-b border-slate-200/80 shadow-2xs">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3">
+    <div className="min-h-screen bg-slate-50 text-slate-800 font-sans antialiased pb-16 selection:bg-emerald-100 selection:text-emerald-900">
+      {/* Top Branding Section (Scrolls naturally) */}
+      <header className="bg-white border-b border-slate-200/80 pt-5 pb-4 px-4 sm:px-6">
+        <div className="max-w-6xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 flex items-center justify-center text-white shadow-sm shadow-emerald-500/20">
-              <Banknote className="w-5 h-5" />
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-700 flex items-center justify-center text-white shadow-sm font-bold text-xl">
+              ₫
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-xl font-bold tracking-tight text-slate-900">
-                  My Travel Forex Calculator
-                </h1>
-                <span className="text-[11px] font-semibold bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full border border-emerald-200/60 uppercase tracking-wider">
-                  Accurate Travel Forex
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 hidden sm:block">
-                INR, USD & VND Live Forex Calculator
+              <h1 className="text-xl sm:text-2xl font-black tracking-tight text-slate-900">
+                My Travel Forex Calculator
+              </h1>
+              <p className="text-xs text-slate-500 font-medium">
+                Accurate INR, USD & VND Multi-Tier Travel Currency Planner
               </p>
             </div>
           </div>
 
-          {/* Quick Scenario Preset Chips & Refresh */}
-          <div className="flex items-center gap-2 flex-wrap">
-            <button
-              onClick={handlePresetIndiaToUSD}
-              className="text-xs font-medium px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors border border-slate-200"
-            >
-              Preset: INR➔USD
-            </button>
-            <button
-              onClick={handlePresetVietnamUSDToVND}
-              className="text-xs font-medium px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 transition-colors border border-emerald-200"
-            >
-              Preset: Mixed USD Rates
-            </button>
+          <div className="flex items-center gap-2 self-start sm:self-auto">
             <button
               onClick={fetchLiveRates}
-              disabled={isLoadingRates}
-              title="Refresh live interbank rates"
-              className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors border border-slate-200 flex items-center gap-1 text-xs"
+              disabled={loadingRates}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 active:bg-slate-100 transition shadow-2xs cursor-pointer"
             >
-              <RotateCw className={`w-3.5 h-3.5 ${isLoadingRates ? 'animate-spin text-emerald-600' : ''}`} />
-              <span className="hidden md:inline">Refresh</span>
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingRates ? 'animate-spin text-emerald-600' : ''}`} />
+              Refresh Rates
             </button>
           </div>
         </div>
       </header>
 
-      {/* ================= ONLY THIS ROW STICKS TO TOP ON SCROLL ================= */}
-      <div className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/90 shadow-xs px-4 sm:px-6 py-2 text-xs">
-        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-slate-600">
-            <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span className="font-semibold text-slate-700">Market Reference:</span>
-            <span className="text-slate-500">
-              {lastUpdated ? `(${lastUpdated})` : 'Loading...'}
+      {/* Sticky Compact Market Reference Bar */}
+      <div className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/90 shadow-2xs py-2 px-4 sm:px-6">
+        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+            <span className="font-bold text-slate-700 uppercase tracking-wider text-[11px]">
+              Market Reference
             </span>
-            {rateError && (
-              <span className="text-amber-600 font-medium">⚠️ {rateError}</span>
+            {ratesLastUpdated && (
+              <span className="text-[10px] text-slate-600">({ratesLastUpdated})</span>
             )}
           </div>
 
-          <div className="flex items-center gap-3 sm:gap-5 font-mono text-slate-700 flex-wrap">
-            {!invertReference ? (
+          <div className="flex items-center gap-2 sm:gap-4 overflow-x-auto py-0.5 font-mono text-xs">
+            {!invertTicker ? (
               <>
-                <div className="bg-slate-100/90 px-2.5 py-1 rounded-md border border-slate-200 shadow-2xs">
-                  1 USD = <span className="font-bold text-emerald-700">₹{rates.INR.toFixed(2)}</span>
-                </div>
-                <div className="bg-slate-100/90 px-2.5 py-1 rounded-md border border-slate-200 shadow-2xs">
-                  1 USD = <span className="font-bold text-emerald-700">{rates.VND.toLocaleString()} ₫</span>
-                </div>
-                <div className="bg-slate-100/90 px-2.5 py-1 rounded-md border border-slate-200 shadow-2xs">
-                  1 INR = <span className="font-bold text-indigo-700">{(rates.VND / rates.INR).toFixed(1)} ₫</span>
-                </div>
+                <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-800">
+                  1 USD = <strong className="text-emerald-700">₹{rates.INR.toFixed(2)}</strong>
+                </span>
+                <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-800">
+                  1 USD = <strong className="text-emerald-700">{rates.VND.toLocaleString()} ₫</strong>
+                </span>
+                <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-800">
+                  1 INR = <strong className="text-emerald-700">{(rates.VND / rates.INR).toFixed(1)} ₫</strong>
+                </span>
               </>
             ) : (
               <>
-                <div className="bg-slate-100/90 px-2.5 py-1 rounded-md border border-slate-200 shadow-2xs">
-                  ₹100 = <span className="font-bold text-emerald-700">${(100 / rates.INR).toFixed(2)}</span>
-                </div>
-                <div className="bg-slate-100/90 px-2.5 py-1 rounded-md border border-slate-200 shadow-2xs">
-                  100k ₫ = <span className="font-bold text-emerald-700">${(100000 / rates.VND).toFixed(2)}</span>
-                </div>
-                <div className="bg-slate-100/90 px-2.5 py-1 rounded-md border border-slate-200 shadow-2xs">
-                  100k ₫ = <span className="font-bold text-indigo-700">₹{((100000 / rates.VND) * rates.INR).toFixed(1)}</span>
-                </div>
+                <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-800">
+                  100 INR = <strong className="text-emerald-700">${(100 / rates.INR).toFixed(2)}</strong>
+                </span>
+                <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-800">
+                  100k VND = <strong className="text-emerald-700">${(100000 / rates.VND).toFixed(2)}</strong>
+                </span>
+                <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-800">
+                  100k VND = <strong className="text-emerald-700">₹{(100000 / (rates.VND / rates.INR)).toFixed(1)}</strong>
+                </span>
               </>
             )}
 
             <button
-              onClick={() => setInvertReference(!invertReference)}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 transition-colors cursor-pointer"
+              onClick={() => setInvertTicker(!invertTicker)}
+              className="text-[11px] font-sans font-semibold text-emerald-700 hover:text-emerald-800 flex items-center gap-1 cursor-pointer bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200"
             >
-              <ArrowLeftRight className="w-3 h-3 text-emerald-600" />
-              <span>Invert Rates</span>
+              <ArrowRightLeft className="w-3 h-3" />
+              Invert
             </button>
           </div>
         </div>
       </div>
 
-      {/* ================= MAIN CONTAINER ================= */}
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 mt-6 space-y-6">
+      {/* Main Content Body */}
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-5">
+        {/* Navigation Tabs - Mobile Optimized Segmented Grid */}
+        <div className="grid grid-cols-3 gap-1 p-1 bg-slate-200/80 rounded-xl mb-6 shadow-inner text-center font-semibold text-xs sm:text-sm">
+          <button
+            onClick={() => setActiveTab('notes')}
+            className={`py-2 sm:py-2.5 rounded-lg transition-all cursor-pointer ${
+              activeTab === 'notes'
+                ? 'bg-white text-emerald-800 shadow-sm font-bold'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <span className="sm:hidden">Note Rates</span>
+            <span className="hidden sm:inline">Single / Note Breakdown</span>
+          </button>
 
-        {/* ================= STEP 1: TRANSACTION CONFIGURATION CARD ================= */}
-        <section className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-xs">
-          
-          {/* Action Selector: Buy vs Sell */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-100">
-            <div>
-              <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                <span>Select Currency & Transaction Type</span>
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Configure whether you are buying foreign cash or selling/buyback unused notes.
-              </p>
-            </div>
+          <button
+            onClick={() => setActiveTab('bundle')}
+            className={`py-2 sm:py-2.5 rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+              activeTab === 'bundle'
+                ? 'bg-white text-emerald-800 shadow-sm font-bold'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Package className="w-3.5 h-3.5 text-emerald-600" />
+            <span className="sm:hidden">Bundle</span>
+            <span className="hidden sm:inline">Multi-Currency Bundle</span>
+          </button>
 
-            {/* Buy / Sell Toggle Pill */}
-            <div className="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200/80">
-              <button
-                type="button"
-                onClick={() => setActionType('buy')}
-                className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold transition-all ${
-                  actionType === 'buy'
-                    ? 'bg-emerald-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <TrendingUp className="w-3.5 h-3.5" />
-                <span>Buy Currency</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActionType('sell')}
-                className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold transition-all ${
-                  actionType === 'sell'
-                    ? 'bg-amber-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <TrendingDown className="w-3.5 h-3.5" />
-                <span>Sell / Buyback</span>
-              </button>
-            </div>
-          </div>
+          <button
+            onClick={() => setActiveTab('quick')}
+            className={`py-2 sm:py-2.5 rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+              activeTab === 'quick'
+                ? 'bg-white text-emerald-800 shadow-sm font-bold'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Calculator className="w-3.5 h-3.5 text-emerald-600" />
+            <span className="sm:hidden">Converter</span>
+            <span className="hidden sm:inline">Pocket Converter</span>
+          </button>
+        </div>
 
-          {/* Currencies & Mode Setup */}
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-5 mt-5">
-            
-            {/* Currency Selectors */}
-            <div className="md:col-span-7 bg-slate-50/70 p-4 rounded-xl border border-slate-200/80 flex flex-col sm:flex-row items-center gap-3">
-              
-              {/* You Pay / Give */}
-              <div className="w-full">
-                <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">
-                  {actionType === 'buy' ? 'You Pay With' : 'You Sell (Cash Notes)'}
-                </label>
-                <select
-                  value={sourceCurrency}
-                  onChange={(e) => handleSourceChange(e.target.value)}
-                  className="w-full bg-white font-semibold text-slate-800 rounded-lg border border-slate-300 py-2.5 px-3 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-hidden transition-all text-sm shadow-2xs"
-                >
-                  {CURRENCIES.map(curr => (
-                    <option key={curr.code} value={curr.code}>
-                      {curr.flag} {curr.code} — {curr.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+        {/* TAB 1: SINGLE / NOTE BREAKDOWN CALCULATOR */}
+        {activeTab === 'notes' && (
+          <div className="space-y-6">
+            {/* Setup Controls Card */}
+            <div className="bg-white rounded-2xl p-4 sm:p-6 border border-slate-200 shadow-xs space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Trade Direction:
+                  </span>
+                  <div className="inline-flex rounded-lg bg-slate-100 p-1 border border-slate-200">
+                    <button
+                      onClick={() => setTradeAction('buy')}
+                      className={`px-3 py-1 rounded-md text-xs font-bold transition cursor-pointer ${
+                        tradeAction === 'buy'
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Buy Currency
+                    </button>
+                    <button
+                      onClick={() => setTradeAction('sell')}
+                      className={`px-3 py-1 rounded-md text-xs font-bold transition cursor-pointer ${
+                        tradeAction === 'sell'
+                          ? 'bg-amber-600 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Sell / Buyback
+                    </button>
+                  </div>
+                </div>
 
-              {/* Swap Button */}
-              <button
-                type="button"
-                onClick={handleSwapCurrencies}
-                title="Swap Currencies"
-                className="mt-4 sm:mt-5 p-2.5 rounded-full bg-white hover:bg-slate-100 text-slate-600 hover:text-slate-900 border border-slate-300 shadow-2xs transition-colors shrink-0 cursor-pointer"
-              >
-                <ArrowLeftRight className="w-4 h-4 text-emerald-600" />
-              </button>
-
-              {/* You Receive / Get */}
-              <div className="w-full">
-                <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">
-                  {actionType === 'buy' ? 'You Receive (Target)' : 'You Receive (Cash Back)'}
-                </label>
-                <select
-                  value={targetCurrency}
-                  onChange={(e) => handleTargetChange(e.target.value)}
-                  className="w-full bg-white font-semibold text-slate-800 rounded-lg border border-slate-300 py-2.5 px-3 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-hidden transition-all text-sm shadow-2xs"
-                >
-                  {CURRENCIES.map(curr => (
-                    <option key={curr.code} value={curr.code}>
-                      {curr.flag} {curr.code} — {curr.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* Rate Mode: Single Rate vs Different Rates for Notes */}
-            <div className="md:col-span-5 bg-slate-50/70 p-4 rounded-xl border border-slate-200/80 flex flex-col justify-between">
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">
-                  Exchange Rate Structure
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setRateMode('single')}
-                    className={`py-2 px-3 rounded-lg text-xs font-medium border text-center transition-all ${
-                      rateMode === 'single'
-                        ? 'bg-white border-emerald-500 text-emerald-800 font-bold shadow-2xs ring-1 ring-emerald-500'
-                        : 'bg-white/60 border-slate-200 text-slate-600 hover:bg-white'
-                    }`}
-                  >
-                    Uniform Rate (Flat)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRateMode('tiered')}
-                    className={`py-2 px-3 rounded-lg text-xs font-medium border text-center transition-all ${
-                      rateMode === 'tiered'
-                        ? 'bg-white border-emerald-500 text-emerald-800 font-bold shadow-2xs ring-1 ring-emerald-500'
-                        : 'bg-white/60 border-slate-200 text-slate-600 hover:bg-white'
-                    }`}
-                  >
-                    Different Rates per Note
-                  </button>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Rate Scheme:
+                  </span>
+                  <div className="inline-flex rounded-lg bg-slate-100 p-1 border border-slate-200">
+                    <button
+                      onClick={() => setRateMode('single')}
+                      className={`px-3 py-1 rounded-md text-xs font-bold transition cursor-pointer ${
+                        rateMode === 'single'
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Single Rate
+                    </button>
+                    <button
+                      onClick={() => setRateMode('tiered')}
+                      className={`px-3 py-1 rounded-md text-xs font-bold transition cursor-pointer ${
+                        rateMode === 'tiered'
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Different Rates per Note
+                    </button>
+                  </div>
                 </div>
               </div>
-              <p className="text-[11px] text-slate-500 mt-2">
-                {rateMode === 'single'
-                  ? 'Use when dealer gives one uniform quote for the entire amount.'
-                  : 'Allows adding custom rows for crisp vs folded notes or small vs large bills.'}
-              </p>
-            </div>
-          </div>
 
-          {/* ================= MODE A: UNIFORM / SINGLE RATE INPUTS ================= */}
-          {rateMode === 'single' && (
-            <div className="mt-5 p-4 sm:p-5 rounded-xl bg-emerald-50/40 border border-emerald-100">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-900 mb-3 flex items-center gap-1.5">
-                <Calculator className="w-4 h-4 text-emerald-700" />
-                <span>Single Conversion Quote</span>
-              </h3>
+              {/* Currency Pair Selectors */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Amount ({sourceCurrency})
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                    {tradeAction === 'buy' ? 'Pay With (Source Currency)' : 'Sell Currency (Source)'}
                   </label>
-                  <div className="relative rounded-lg shadow-2xs">
-                    <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 font-bold text-sm">
-                      {sourceSymbol}
-                    </span>
-                    <input
-                      type="number"
-                      value={singleAmount}
-                      onChange={(e) => setSingleAmount(Math.max(0, parseFloat(e.target.value) || 0))}
-                      className="w-full pl-8 pr-4 py-2.5 rounded-lg border border-slate-300 bg-white font-semibold text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-hidden text-sm"
-                      placeholder="e.g. 50000"
-                    />
-                  </div>
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    Total {sourceCurrency} tendered to exchange shop.
-                  </p>
+                  <select
+                    value={sourceCurrency}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === targetCurrency) {
+                        setTargetCurrency(sourceCurrency);
+                      }
+                      setSourceCurrency(val);
+                    }}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-semibold text-slate-800 focus:bg-white focus:outline-emerald-500"
+                  >
+                    {CURRENCIES.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.flag} {c.code} - {c.name} ({c.symbol})
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Quoted Exchange Rate
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                    {tradeAction === 'buy' ? 'Receive (Target Currency)' : 'Get In Return (Target)'}
                   </label>
-                  <div className="relative rounded-lg shadow-2xs">
+                  <select
+                    value={targetCurrency}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === sourceCurrency) {
+                        setSourceCurrency(targetCurrency);
+                      }
+                      setTargetCurrency(val);
+                    }}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-semibold text-slate-800 focus:bg-white focus:outline-emerald-500"
+                  >
+                    {CURRENCIES.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.flag} {c.code} - {c.name} ({c.symbol})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Rate Mode: Single Rate Inputs */}
+              {rateMode === 'single' ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Exchange Rate (1 {sourceCurrency} in {targetCurrency} or quoted price)
+                    </label>
                     <input
                       type="number"
-                      step="0.0001"
+                      step="any"
                       value={singleRate}
-                      onChange={(e) => setSingleRate(Math.max(0, parseFloat(e.target.value) || 0))}
-                      className="w-full px-3 py-2.5 rounded-lg border border-slate-300 bg-white font-semibold text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-hidden text-sm"
-                      placeholder="e.g. 87.50 or 25400"
+                      onChange={(e) => setSingleRate(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-base font-mono font-bold text-slate-800 focus:bg-white focus:outline-emerald-500"
                     />
                   </div>
-                  <p className="text-[11px] text-slate-500 mt-1 flex items-center justify-between">
-                    <span>Rate given by forex shop.</span>
-                    <span className="text-slate-400">Interbank: ~{liveInterbankRate > 0 ? liveInterbankRate.toFixed(4) : '--'}</span>
-                  </p>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Base Amount ({sourceCurrency})
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={singleAmount}
+                      onChange={(e) => setSingleAmount(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-base font-mono font-bold text-slate-800 focus:bg-white focus:outline-emerald-500"
+                    />
+                  </div>
                 </div>
-              </div>
-            </div>
-          )}
+              ) : (
+                /* Rate Mode: Tiered Notes Table */
+                <div className="pt-2 border-t border-slate-100 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">
+                        Denomination Note Breakdown ({noteCurrency} Notes)
+                      </h3>
+                      <p className="text-xs text-slate-600">
+                        Add rows for different note conditions, series, or face values.
+                      </p>
+                    </div>
+                    <button
+                      onClick={addNoteBatch}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-bold hover:bg-emerald-100 transition cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Add Note Batch
+                    </button>
+                  </div>
 
-          {/* ================= MODE B: TIERED / NOTE BREAKDOWN WITH CUSTOM ROWS ================= */}
-          {rateMode === 'tiered' && (
-            <div className="mt-5 p-4 sm:p-5 rounded-xl bg-slate-50 border border-slate-200">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
-                <div>
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
-                    <Banknote className="w-4 h-4 text-emerald-600" />
-                    <span>Denomination Note Breakdown ({notesCurrency} Notes)</span>
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    Add custom note batches. You can add the same denomination multiple times with different rates.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleAddBatch}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-2xs transition-colors self-start sm:self-auto cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add Note Batch</span>
-                </button>
-              </div>
-
-              {/* Responsive Scrollable Table Container */}
-              <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-2xs">
-                <table className="w-full text-left text-xs text-slate-700 border-collapse min-w-[560px]">
-                  <thead className="bg-slate-100/90 text-slate-600 uppercase text-[11px] font-semibold border-b border-slate-200">
-                    <tr>
-                      <th className="py-2.5 px-3">Denomination</th>
-                      <th className="py-2.5 px-3 w-32">No. of Notes</th>
-                      <th className="py-2.5 px-3">Total Value</th>
-                      <th className="py-2.5 px-3">{rateUnitLabel}</th>
-                      <th className="py-2.5 px-3">Total Amount</th>
-                      <th className="py-2.5 px-2 text-center w-10">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {noteBatches.map((batch) => {
-                      const count = Number(batch.count) || 0;
-                      const denom = Number(batch.denom) || 0;
-                      const rate = Number(batch.rate) || 0;
-                      const faceVal = count * denom;
-                      const yieldAmount = faceVal * rate;
-                      const standardList = STANDARD_DENOMINATIONS[notesCurrency] || [];
-
-                      return (
-                        <tr key={batch.id} className="hover:bg-slate-50/80 transition-colors">
-                          {/* Denomination Selector / Custom Value */}
-                          <td className="py-2.5 px-3 font-semibold text-slate-900">
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-slate-400 font-bold">{notesSymbol}</span>
-                              <select
-                                value={batch.denom}
-                                onChange={(e) => handleBatchChange(batch.id, 'denom', Number(e.target.value))}
-                                className="bg-slate-50 border border-slate-300 rounded-md px-2 py-1 text-xs font-semibold text-slate-800 focus:ring-1 focus:ring-emerald-500 outline-hidden"
-                              >
-                                {standardList.map(d => (
-                                  <option key={d} value={d}>
-                                    {d.toLocaleString()}
-                                  </option>
-                                ))}
-                                {!standardList.includes(batch.denom) && (
-                                  <option value={batch.denom}>{batch.denom.toLocaleString()} (Custom)</option>
-                                )}
-                              </select>
-                            </div>
-                          </td>
-
-                          {/* Number of Notes with Stepper */}
-                          <td className="py-2.5 px-3">
-                            <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => handleBatchChange(batch.id, 'count', Math.max(0, count - 1))}
-                                className="w-6 h-6 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center font-bold text-xs select-none"
-                              >
-                                -
-                              </button>
-                              <input
-                                type="number"
-                                min="0"
-                                value={batch.count}
-                                onChange={(e) => handleBatchChange(batch.id, 'count', Math.max(0, parseInt(e.target.value) || 0))}
-                                className="w-14 text-center py-1 rounded border border-slate-300 bg-white font-semibold text-slate-900 text-xs focus:ring-1 focus:ring-emerald-500 outline-hidden"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => handleBatchChange(batch.id, 'count', count + 1)}
-                                className="w-6 h-6 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center font-bold text-xs select-none"
-                              >
-                                +
-                              </button>
-                            </div>
-                          </td>
-
-                          {/* Total Value in Notes Currency */}
-                          <td className="py-2.5 px-3 font-mono font-medium text-slate-800">
-                            {notesSymbol}{faceVal.toLocaleString()}
-                          </td>
-
-                          {/* Rate for this batch */}
-                          <td className="py-2.5 px-3">
-                            <input
-                              type="number"
-                              step="0.01"
-                              value={batch.rate}
-                              onChange={(e) => handleBatchChange(batch.id, 'rate', Math.max(0, parseFloat(e.target.value) || 0))}
-                              className="w-28 px-2 py-1 rounded border border-slate-300 bg-white font-semibold text-slate-900 text-xs focus:ring-1 focus:ring-emerald-500 outline-hidden"
-                              placeholder="Rate"
-                            />
-                          </td>
-
-                          {/* Converted Amount */}
-                          <td className="py-2.5 px-3 font-mono font-semibold text-emerald-700">
-                            {targetSymbol}
-                            {yieldAmount >= 1000 ? Math.round(yieldAmount).toLocaleString() : yieldAmount.toFixed(2)}
-                          </td>
-
-                          {/* Delete Row Action */}
-                          <td className="py-2.5 px-2 text-center">
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveBatch(batch.id)}
-                              disabled={noteBatches.length <= 1}
-                              title={noteBatches.length <= 1 ? "At least one row required" : "Remove this batch"}
-                              className={`p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors ${
-                                noteBatches.length <= 1 ? 'opacity-30 cursor-not-allowed' : 'cursor-pointer'
-                              }`}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </td>
+                  <div className="overflow-x-auto rounded-xl border border-slate-200 shadow-2xs">
+                    <table className="w-full text-left text-xs border-collapse min-w-[620px]">
+                      <thead className="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
+                        <tr>
+                          <th className="py-2.5 px-3">Denomination</th>
+                          <th className="py-2.5 px-3">No. of Notes</th>
+                          <th className="py-2.5 px-3">Total Value</th>
+                          <th className="py-2.5 px-3">{rateUnitLabel}</th>
+                          <th className="py-2.5 px-3">Total Amount</th>
+                          <th className="py-2.5 px-2 text-center w-10">Action</th>
                         </tr>
-                      );
-                    })}
-                  </tbody>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 font-mono">
+                        {noteBatches.map((batch) => {
+                          const denom = Number(batch.denom) || 0;
+                          const count = Number(batch.count) || 0;
+                          const r = Number(batch.rate) || 0;
+                          const lineVal = denom * count;
+                          const lineAmount = lineVal * r;
+                          const standardOptions = STANDARD_NOTES[noteCurrency] || [100, 50, 20, 10];
 
-                  {/* Foot Totals Row */}
-                  <tfoot className="bg-slate-100 font-bold border-t-2 border-slate-300 text-slate-900">
-                    <tr>
-                      <td className="py-2.5 px-3 text-slate-700 uppercase tracking-wider text-[11px]">
-                        Total Summary:
-                      </td>
-                      <td className="py-2.5 px-3 text-slate-800">
-                        {tieredTotals.totalNotesCount} notes
-                      </td>
-                      <td className="py-2.5 px-3 font-mono text-slate-900">
-                        {notesSymbol}{tieredTotals.totalFaceValue.toLocaleString()}
-                      </td>
-                      <td className="py-2.5 px-3 text-slate-700 text-[11px] font-mono">
-                        Avg: {tieredTotals.weightedAvgRate.toFixed(2)}
-                      </td>
-                      <td className="py-2.5 px-3 font-mono text-emerald-800 text-sm">
-                        {targetSymbol}
-                        {tieredTotals.totalConvertedYield >= 1000
-                          ? Math.round(tieredTotals.totalConvertedYield).toLocaleString()
-                          : tieredTotals.totalConvertedYield.toFixed(2)}
-                      </td>
-                      <td></td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            </div>
-          )}
+                          return (
+                            <tr key={batch.id} className="hover:bg-slate-50/70">
+                              <td className="py-2 px-3">
+                                <select
+                                  value={batch.denom}
+                                  onChange={(e) =>
+                                    updateNoteBatch(batch.id, 'denom', Number(e.target.value))
+                                  }
+                                  className="w-28 bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-semibold font-sans text-slate-800 focus:outline-emerald-500"
+                                >
+                                  {standardOptions.map((opt) => (
+                                    <option key={opt} value={opt}>
+                                      {opt.toLocaleString()} {noteCurrency}
+                                    </option>
+                                  ))}
+                                </select>
+                              </td>
+                              <td className="py-2 px-3">
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    onClick={() =>
+                                      updateNoteBatch(batch.id, 'count', Math.max(0, count - 1))
+                                    }
+                                    className="w-6 h-6 rounded bg-slate-200 hover:bg-slate-300 font-bold flex items-center justify-center text-slate-700 select-none"
+                                  >
+                                    -
+                                  </button>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    value={batch.count}
+                                    onChange={(e) =>
+                                      updateNoteBatch(batch.id, 'count', Math.max(0, Number(e.target.value) || 0))
+                                    }
+                                    className="w-14 text-center bg-white border border-slate-300 rounded-md py-1 text-xs font-bold text-slate-800 focus:outline-emerald-500"
+                                  />
+                                  <button
+                                    onClick={() => updateNoteBatch(batch.id, 'count', count + 1)}
+                                    className="w-6 h-6 rounded bg-slate-200 hover:bg-slate-300 font-bold flex items-center justify-center text-slate-700 select-none"
+                                  >
+                                    +
+                                  </button>
+                                </div>
+                              </td>
+                              <td className="py-2 px-3 font-semibold text-slate-800">
+                                {lineVal.toLocaleString()} {noteCurrency}
+                              </td>
+                              <td className="py-2 px-3">
+                                <input
+                                  type="number"
+                                  step="any"
+                                  value={batch.rate}
+                                  onChange={(e) =>
+                                    updateNoteBatch(batch.id, 'rate', Number(e.target.value) || 0)
+                                  }
+                                  className="w-28 bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-800 focus:outline-emerald-500"
+                                />
+                              </td>
+                              <td className="py-2 px-3 font-bold text-emerald-800">
+                                {lineAmount.toLocaleString(undefined, {
+                                  minimumFractionDigits: 2,
+                                  maximumFractionDigits: 2,
+                                })}{' '}
+                                {tradeAction === 'buy' ? sourceCurrency : targetCurrency}
+                              </td>
+                              <td className="py-2 px-2 text-center">
+                                <button
+                                  onClick={() => removeNoteBatch(batch.id)}
+                                  disabled={noteBatches.length <= 1}
+                                  className="text-slate-400 hover:text-rose-600 disabled:opacity-30 disabled:hover:text-slate-400 p-1 rounded transition cursor-pointer"
+                                  title="Delete batch"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                      <tfoot className="bg-slate-100 font-bold text-slate-900 border-t-2 border-slate-300">
+                        <tr>
+                          <td className="py-2.5 px-3">Total Notes:</td>
+                          <td className="py-2.5 px-3">{tieredCalculation.totalNotesCount} notes</td>
+                          <td className="py-2.5 px-3">
+                            {tieredCalculation.totalFaceValue.toLocaleString()} {noteCurrency}
+                          </td>
+                          <td className="py-2.5 px-3 text-xs text-slate-600 font-mono">
+                            Avg: {tieredCalculation.weightedAvgRate.toFixed(2)}
+                          </td>
+                          <td className="py-2.5 px-3 text-emerald-800 font-mono text-sm">
+                            {tieredCalculation.totalConvertedYield.toLocaleString(undefined, {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}{' '}
+                            {tradeAction === 'buy' ? sourceCurrency : targetCurrency}
+                          </td>
+                          <td></td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                </div>
+              )}
 
-          {/* ================= TAXES & SERVICE FEES (ALL MODES) ================= */}
-          <div className="mt-5 pt-4 border-t border-slate-100">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 mb-3 flex items-center justify-between">
-              <span className="flex items-center gap-1.5">
-                <Receipt className="w-4 h-4 text-emerald-600" />
-                <span>Service Fee, GST & Extra Charges</span>
-              </span>
-              <span className="text-[11px] text-slate-400 font-normal">
-                Amounts in {sourceCurrency}
-              </span>
-            </h3>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              
-              {/* Flat Service Fee */}
-              <div className="bg-slate-50 p-3 rounded-lg border border-slate-200/80">
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Service / Handling Fee
-                </label>
-                <div className="relative">
-                  <span className="absolute inset-y-0 left-0 pl-2.5 flex items-center text-slate-400 text-xs font-bold">
-                    {sourceSymbol}
-                  </span>
+              {/* Fees and Editable GST Section */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 border-t border-slate-100">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Service & Handling Fee ({sourceCurrency})
+                  </label>
                   <input
                     type="number"
+                    step="any"
                     value={serviceFee}
-                    onChange={(e) => setServiceFee(Math.max(0, parseFloat(e.target.value) || 0))}
-                    className="w-full pl-6 pr-3 py-1.5 text-xs font-semibold rounded border border-slate-300 bg-white focus:ring-1 focus:ring-emerald-500 outline-hidden"
-                    placeholder="0"
+                    onChange={(e) => setServiceFee(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-mono font-semibold text-slate-800 focus:bg-white focus:outline-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-semibold text-slate-600">
+                      GST (Editable) ({sourceCurrency})
+                    </label>
+                    <button
+                      onClick={() => {
+                        const calculated = (activeTrade.basePaid * 0.18) / 100;
+                        setGstAmount(calculated.toFixed(2));
+                      }}
+                      className="text-[10px] font-bold text-emerald-700 hover:underline cursor-pointer"
+                    >
+                      Auto (0.18%)
+                    </button>
+                  </div>
+                  <input
+                    type="number"
+                    step="any"
+                    value={gstAmount}
+                    onChange={(e) => setGstAmount(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-mono font-semibold text-slate-800 focus:bg-white focus:outline-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Other Charges ({sourceCurrency})
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={otherCharges}
+                    onChange={(e) => setOtherCharges(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-mono font-semibold text-slate-800 focus:bg-white focus:outline-emerald-500"
                   />
                 </div>
               </div>
+            </div>
 
-              {/* Editable GST with 0.18% auto button */}
-              <div className="bg-slate-50 p-3 rounded-lg border border-slate-200/80">
+            {/* STACKED SECTION 1: EXCHANGE SUMMARY (FULL WIDTH) */}
+            <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-xs space-y-5">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold">
+                    $
+                  </div>
+                  <h2 className="text-lg font-bold text-slate-900">Exchange Summary</h2>
+                </div>
+                <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 uppercase">
+                  {tradeAction === 'buy' ? 'Purchase Order' : 'Sell Order'}
+                </span>
+              </div>
+
+              {/* Itemized Line Items */}
+              <div className="space-y-2.5 text-sm font-medium">
+                <div className="flex items-center justify-between py-1 border-b border-slate-100">
+                  <span className="text-slate-600">Base Exchange Conversion:</span>
+                  <div className="text-right font-mono font-semibold text-slate-900">
+                    {activeTrade.basePaid.toLocaleString(undefined, {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}{' '}
+                    {sourceCurrency}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between py-1 border-b border-slate-100">
+                  <span className="text-slate-600">Service & Handling Fee:</span>
+                  <span className="font-mono text-slate-800">
+                    + {activeTrade.fee.toFixed(2)} {sourceCurrency}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between py-1 border-b border-slate-100">
+                  <span className="text-slate-600">GST (Editable):</span>
+                  <span className="font-mono text-slate-800">
+                    + {activeTrade.gst.toFixed(2)} {sourceCurrency}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between py-1 border-b border-slate-100">
+                  <span className="text-slate-600">Other Charges:</span>
+                  <span className="font-mono text-slate-800">
+                    + {activeTrade.other.toFixed(2)} {sourceCurrency}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between py-2 border-b-2 border-slate-200 text-base font-bold">
+                  <span className="text-slate-900">
+                    {tradeAction === 'buy' ? 'Final Net Out-of-Pocket:' : 'Final Base Handed Over:'}
+                  </span>
+                  <span className="font-mono text-slate-900">
+                    {activeTrade.finalNetOutPocket.toLocaleString(undefined, {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}{' '}
+                    {sourceCurrency}
+                  </span>
+                </div>
+              </div>
+
+              {/* Prominent Metric Cards (Positioned directly below Final Net Out-of-Pocket) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+                <div className="p-4 rounded-xl bg-slate-900 text-white shadow-xs">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-400 block mb-1">
+                    {tradeAction === 'buy' ? 'Total Money To Pay' : 'Total Money Handed Over'}
+                  </span>
+                  <div className="text-2xl sm:text-3xl font-black font-mono">
+                    {activeTrade.finalNetOutPocket.toLocaleString(undefined, {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}{' '}
+                    <span className="text-sm font-sans font-bold text-slate-400">
+                      {sourceCurrency}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    {tradeAction === 'buy'
+                      ? 'Includes base conversion + GST + service & handling charges.'
+                      : 'Total face value notes handed to the cashier.'}
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 shadow-xs">
+                  <span className="text-xs font-bold uppercase tracking-wider text-emerald-800 block mb-1">
+                    {tradeAction === 'buy' ? 'Total Money In Your Hand' : 'Net Cash You Receive in Hand'}
+                  </span>
+                  <div className="text-2xl sm:text-3xl font-black font-mono text-emerald-900">
+                    {activeTrade.finalNetInHand.toLocaleString(undefined, {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}{' '}
+                    <span className="text-sm font-sans font-bold text-emerald-700">
+                      {targetCurrency}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-emerald-700 mt-1">
+                    {tradeAction === 'buy'
+                      ? 'Actual physical cash received after all calculations.'
+                      : 'Net payout received after deducting any fee or tax.'}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* STACKED SECTION 2: DEALER MARKUP & LOSS ANALYSIS (FULL WIDTH UNDER SUMMARY) */}
+            <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-xs space-y-6">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div className="flex items-center gap-2">
+                  <TrendingDown className="w-5 h-5 text-amber-700" />
+                  <h2 className="text-lg font-bold text-slate-900">
+                    Dealer Markup & Loss Analysis
+                  </h2>
+                </div>
+                <span className="text-xs font-bold px-2.5 py-1 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                  Pure Spread Only (No GST or Fees)
+                </span>
+              </div>
+
+              {/* Loss Metric Highlight */}
+              <div className="p-4 rounded-xl bg-amber-50/80 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <span className="text-xs font-bold text-amber-900 uppercase tracking-wider block">
+                    {activeTrade.isFavorable
+                      ? 'Favorable Exchange Rate'
+                      : tradeAction === 'buy'
+                      ? 'Amount Lost to Dealer Spread'
+                      : 'Payout Shortfall / Loss'}
+                  </span>
+                  <div className="text-2xl sm:text-3xl font-black font-mono text-amber-950 mt-0.5">
+                    {activeTrade.isFavorable ? (
+                      <span className="text-emerald-700">0.00 (Favorable Quote)</span>
+                    ) : (
+                      <span>
+                        -{' '}
+                        {activeTrade.spreadDeficit.toLocaleString(undefined, {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}{' '}
+                        <span className="text-lg">
+                          {tradeAction === 'buy' ? sourceCurrency : targetCurrency}
+                        </span>
+                        <span className="text-base font-bold ml-2 text-amber-800">
+                          (-{activeTrade.spreadPercent.toFixed(2)}%)
+                        </span>
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="text-xs font-mono text-slate-600 sm:text-right space-y-1">
+                  <div>
+                    Interbank Fair Benchmark:{' '}
+                    <strong className="text-slate-800">
+                      {activeTrade.fairExpectedValue.toLocaleString(undefined, {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}{' '}
+                      {tradeAction === 'buy' ? sourceCurrency : targetCurrency}
+                    </strong>
+                  </div>
+                  <div>
+                    Actual Dealer Yield:{' '}
+                    <strong className="text-slate-800">
+                      {(tradeAction === 'buy' ? activeTrade.basePaid : activeTrade.baseReceived).toLocaleString(
+                        undefined,
+                        { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+                      )}{' '}
+                      {tradeAction === 'buy' ? sourceCurrency : targetCurrency}
+                    </strong>
+                  </div>
+                </div>
+              </div>
+
+              {/* Travel Note Advice & Cost Breakdown Comparison Table */}
+              <div className="space-y-4 pt-2">
+                <div className="flex items-center gap-2">
+                  <Info className="w-4 h-4 text-emerald-700" />
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Travel Note Advice & Exchange Venue Comparison
+                  </h3>
+                </div>
+
+                {/* Comparison Table */}
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full text-left text-xs border-collapse min-w-[620px]">
+                    <thead className="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
+                      <tr>
+                        <th className="py-2.5 px-3">Exchange Venue</th>
+                        <th className="py-2.5 px-3">Direct Fees / Commission</th>
+                        <th className="py-2.5 px-3">Exchange Rate Spread (Loss vs Market)</th>
+                        <th className="py-2.5 px-3">Best Use Case</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-slate-700">
+                      <tr className="hover:bg-slate-50">
+                        <td className="py-2.5 px-3 font-semibold text-slate-900 flex items-center gap-1.5">
+                          <Building2 className="w-4 h-4 text-emerald-600" />
+                          Licensed Gold / Jewelry Shops (e.g. Ha Trung Hanoi, Ha Tam HCMC)
+                        </td>
+                        <td className="py-2.5 px-3 font-mono text-emerald-700 font-bold">0% (No fees)</td>
+                        <td className="py-2.5 px-3 font-mono font-bold text-emerald-700">
+                          0.2% – 1% (Closest to market)
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-600">Best overall value for exchanging USD cash.</td>
+                      </tr>
+                      <tr className="hover:bg-slate-50">
+                        <td className="py-2.5 px-3 font-semibold text-slate-900 flex items-center gap-1.5">
+                          <Building2 className="w-4 h-4 text-slate-500" />
+                          Local Banks (Vietcombank, BIDV, Techcombank)
+                        </td>
+                        <td className="py-2.5 px-3 font-mono">0% – 1% (built into rate)</td>
+                        <td className="py-2.5 px-3 font-mono font-bold text-amber-700">1% – 2.5%</td>
+                        <td className="py-2.5 px-3 text-slate-600">
+                          Safe, official receipt provided; requires passport.
+                        </td>
+                      </tr>
+                      <tr className="hover:bg-slate-50">
+                        <td className="py-2.5 px-3 font-semibold text-slate-900 flex items-center gap-1.5">
+                          <Plane className="w-4 h-4 text-rose-500" />
+                          Airport Exchange Booths
+                        </td>
+                        <td className="py-2.5 px-3 font-mono">Usually 0% declared fee</td>
+                        <td className="py-2.5 px-3 font-mono font-bold text-rose-700">3% – 6% (Poor rates)</td>
+                        <td className="py-2.5 px-3 text-slate-600">
+                          Only exchange $20–$50 for immediate transport/SIM.
+                        </td>
+                      </tr>
+                      <tr className="hover:bg-slate-50">
+                        <td className="py-2.5 px-3 font-semibold text-slate-900 flex items-center gap-1.5">
+                          <Hotel className="w-4 h-4 text-rose-500" />
+                          Hotels & Tour Desks
+                        </td>
+                        <td className="py-2.5 px-3 font-mono">Usually 0% declared fee</td>
+                        <td className="py-2.5 px-3 font-mono font-bold text-rose-700">4% – 7% (Worst rates)</td>
+                        <td className="py-2.5 px-3 text-slate-600">Emergency convenience only.</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Hidden Penalties & ATM Guidance */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-2">
+                    <div className="flex items-center gap-1.5 text-amber-800 font-bold">
+                      <AlertTriangle className="w-4 h-4" />
+                      Hidden "Penalties" to Watch Out For
+                    </div>
+                    <ul className="space-y-1.5 text-slate-600 list-disc list-inside">
+                      <li>
+                        <strong>Denomination Penalty:</strong> $100 and $50 notes fetch top rates. $1, $5, $10,
+                        $20 notes often receive 1%–3% lower rates.
+                      </li>
+                      <li>
+                        <strong>Condition / Tear Penalty:</strong> Bills must be crisp and clean. Ink marks,
+                        stamps, tears, or pre-2013 series can receive a 2%–5% penalty or outright rejection.
+                      </li>
+                    </ul>
+                  </div>
+
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-2">
+                    <div className="flex items-center gap-1.5 text-emerald-800 font-bold">
+                      <Smartphone className="w-4 h-4" />
+                      Alternative: Using ATMs in Vietnam
+                    </div>
+                    <ul className="space-y-1.5 text-slate-600 list-disc list-inside">
+                      <li>
+                        <strong>Operator Fee:</strong> 20k to 55k VND (~$0.80–$2.20 USD). Some banks like VPBank
+                        or TPBank charge zero local fee.
+                      </li>
+                      <li>
+                        <strong>Dynamic Currency Conversion (DCC):</strong> Always tap "Decline Conversion" /
+                        "Charge in VND" so your home bank's interbank rate applies.
+                      </li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: MULTI-CURRENCY BUNDLE PLANNER */}
+        {activeTab === 'bundle' && (
+          <section className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-xs space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                  <Package className="w-5 h-5 text-emerald-600" />
+                  Multi-Currency Travel Bundle Planner
+                </h2>
+                <p className="text-xs text-slate-600">
+                  Plan multiple target currencies simultaneously (e.g. $400 USD + 20 Lakh VND) and compute total INR to pay.
+                </p>
+              </div>
+
+              <button
+                onClick={addBundleItem}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-bold hover:bg-emerald-100 transition cursor-pointer self-start sm:self-auto"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add Currency
+              </button>
+            </div>
+
+            {/* Bundle Items Table */}
+            <div className="overflow-x-auto rounded-xl border border-slate-200 shadow-2xs">
+              <table className="w-full text-left text-xs border-collapse min-w-[580px]">
+                <thead className="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
+                  <tr>
+                    <th className="py-2.5 px-3">Currency</th>
+                    <th className="py-2.5 px-3">Target Cash Desired</th>
+                    <th className="py-2.5 px-3">Agency Quoted Rate (INR per unit)</th>
+                    <th className="py-2.5 px-3">Subtotal (INR)</th>
+                    <th className="py-2.5 px-2 text-center w-10">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 font-mono text-xs">
+                  {bundleItems.map((item) => {
+                    const amt = Number(item.targetAmount) || 0;
+                    const r = Number(item.rate) || 0;
+                    const lineInr = amt * r;
+
+                    return (
+                      <tr key={item.id} className="hover:bg-slate-50/70">
+                        <td className="py-2 px-3">
+                          <select
+                            value={item.currency}
+                            onChange={(e) => updateBundleItem(item.id, 'currency', e.target.value)}
+                            className="bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold font-sans text-slate-800 focus:outline-emerald-500"
+                          >
+                            {CURRENCIES.map((c) => (
+                              <option key={c.code} value={c.code}>
+                                {c.flag} {c.code}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="py-2 px-3">
+                          <input
+                            type="number"
+                            step="any"
+                            value={item.targetAmount}
+                            onChange={(e) => updateBundleItem(item.id, 'targetAmount', e.target.value)}
+                            className="w-32 bg-white border border-slate-300 rounded-lg px-2 py-1 font-bold text-slate-800 focus:outline-emerald-500"
+                          />
+                        </td>
+                        <td className="py-2 px-3">
+                          <input
+                            type="number"
+                            step="any"
+                            value={item.rate}
+                            onChange={(e) => updateBundleItem(item.id, 'rate', e.target.value)}
+                            className="w-28 bg-white border border-slate-300 rounded-lg px-2 py-1 font-bold text-slate-800 focus:outline-emerald-500"
+                          />
+                        </td>
+                        <td className="py-2 px-3 font-bold text-emerald-800">
+                          ₹
+                          {lineInr.toLocaleString(undefined, {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </td>
+                        <td className="py-2 px-2 text-center">
+                          <button
+                            onClick={() => removeBundleItem(item.id)}
+                            disabled={bundleItems.length <= 1}
+                            className="text-slate-400 hover:text-rose-600 disabled:opacity-30 p-1 rounded transition cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Bundle Extra Fees & Editable GST */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-slate-100">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Service / Agency Handling Fee (₹)
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  value={bundleServiceFee}
+                  onChange={(e) => setBundleServiceFee(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-mono font-semibold text-slate-800 focus:bg-white focus:outline-emerald-500"
+                />
+              </div>
+
+              <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="text-[11px] font-semibold text-slate-600">
-                    GST (Editable)
-                  </label>
+                  <label className="text-xs font-semibold text-slate-600">GST (Editable ₹)</label>
                   <button
-                    type="button"
-                    onClick={() => setGstAmount(calculation.autoGstValue)}
-                    className="text-[10px] text-emerald-700 font-semibold hover:underline bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 cursor-pointer"
-                    title="Click to calculate Base Amount × 0.18%"
+                    onClick={() => setBundleGst(bundleCalculation.autoGst.toString())}
+                    className="text-[10px] font-bold text-emerald-700 hover:underline cursor-pointer"
                   >
                     Auto (0.18%)
                   </button>
                 </div>
-                <div className="relative">
-                  <span className="absolute inset-y-0 left-0 pl-2.5 flex items-center text-slate-400 text-xs font-bold">
-                    {sourceSymbol}
-                  </span>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={gstAmount}
-                    onChange={(e) => setGstAmount(Math.max(0, parseFloat(e.target.value) || 0))}
-                    className="w-full pl-6 pr-3 py-1.5 text-xs font-semibold rounded border border-slate-300 bg-white focus:ring-1 focus:ring-emerald-500 outline-hidden"
-                    placeholder="0"
-                  />
-                </div>
-                <div className="text-[10px] text-slate-500 mt-1 flex justify-between">
-                  <span>Base × 0.18%:</span>
-                  <span className="font-mono font-medium text-slate-700">
-                    {sourceSymbol}{calculation.autoGstValue.toFixed(2)}
-                  </span>
-                </div>
+                <input
+                  type="number"
+                  step="any"
+                  value={bundleGst}
+                  onChange={(e) => setBundleGst(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-mono font-semibold text-slate-800 focus:bg-white focus:outline-emerald-500"
+                />
               </div>
 
-              {/* Other Charges */}
-              <div className="bg-slate-50 p-3 rounded-lg border border-slate-200/80">
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Other / Doorstep Charges
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Delivery / Other Charges (₹)
                 </label>
-                <div className="relative">
-                  <span className="absolute inset-y-0 left-0 pl-2.5 flex items-center text-slate-400 text-xs font-bold">
-                    {sourceSymbol}
-                  </span>
-                  <input
-                    type="number"
-                    value={otherCharges}
-                    onChange={(e) => setOtherCharges(Math.max(0, parseFloat(e.target.value) || 0))}
-                    className="w-full pl-6 pr-3 py-1.5 text-xs font-semibold rounded border border-slate-300 bg-white focus:ring-1 focus:ring-emerald-500 outline-hidden"
-                    placeholder="0"
-                  />
-                </div>
+                <input
+                  type="number"
+                  step="any"
+                  value={bundleOtherCharges}
+                  onChange={(e) => setBundleOtherCharges(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-mono font-semibold text-slate-800 focus:bg-white focus:outline-emerald-500"
+                />
               </div>
             </div>
-          </div>
-        </section>
 
-        {/* ================= SUMMARY & ANALYSIS (STACKED VERTICALLY: FULL WIDTH) ================= */}
-        <div className="space-y-6">
-          
-          {/* 1. Main Financial Summary (Full Width First) */}
-          <div className="w-full space-y-4">
-            <div className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-xs">
-              <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-100">
-                <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                  <Receipt className="w-5 h-5 text-emerald-600" />
-                  <span>Exchange Summary</span>
-                </h2>
-                <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700 uppercase">
-                  {actionType === 'buy' ? 'Forex Purchase' : 'Currency Buyback'}
+            {/* Grand Total Card for Bundle */}
+            <div className="p-4 sm:p-5 rounded-2xl bg-slate-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
+              <div>
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-400 block mb-1">
+                  Total Amount To Pay to Agency (Package)
                 </span>
-              </div>
-
-              {/* Detailed Cost Breakdown First */}
-              <div className="space-y-2.5 text-xs sm:text-sm">
-                
-                {/* Base Conversion */}
-                <div className="flex items-center justify-between py-1.5 border-b border-slate-100">
-                  <div className="text-slate-600">
-                    <span className="font-semibold text-slate-800">Base Exchange Conversion:</span>
-                    <div className="text-[11px] text-slate-400 font-mono mt-0.5">
-                      Converts: {sourceSymbol}{calculation.baseSourcePaid.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {sourceCurrency} ➔ {targetSymbol}{calculation.baseTargetReceived >= 1000 ? Math.round(calculation.baseTargetReceived).toLocaleString() : calculation.baseTargetReceived.toFixed(2)} {targetCurrency}
-                    </div>
-                  </div>
-                  <span className="font-mono font-bold text-slate-900 text-sm sm:text-base">
-                    {sourceSymbol}{calculation.baseSourcePaid.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {sourceCurrency}
-                  </span>
-                </div>
-
-                {/* Service Fee */}
-                <div className="flex items-center justify-between py-1 text-slate-600">
-                  <span>Service & Handling Fee:</span>
-                  <span className="font-mono font-medium text-slate-800">
-                    + {sourceSymbol}{(Number(serviceFee) || 0).toFixed(2)} {sourceCurrency}
-                  </span>
-                </div>
-
-                {/* GST */}
-                <div className="flex items-center justify-between py-1 text-slate-600">
-                  <span className="flex items-center gap-1">
-                    <span>GST (Editable):</span>
-                    <span className="text-[10px] text-slate-400">(Auto 0.18%)</span>
-                  </span>
-                  <span className="font-mono font-medium text-slate-800">
-                    + {sourceSymbol}{(Number(gstAmount) || 0).toFixed(2)} {sourceCurrency}
-                  </span>
-                </div>
-
-                {/* Other Charges */}
-                {Number(otherCharges) > 0 && (
-                  <div className="flex items-center justify-between py-1 text-slate-600">
-                    <span>Other / Delivery Charges:</span>
-                    <span className="font-mono font-medium text-slate-800">
-                      + {sourceSymbol}{(Number(otherCharges) || 0).toFixed(2)} {sourceCurrency}
-                    </span>
-                  </div>
-                )}
-
-                {/* Total Out-of-Pocket / Net Line */}
-                <div className="flex items-center justify-between pt-2.5 border-t border-slate-200 text-slate-900 font-bold">
-                  <span>
-                    {actionType === 'buy' ? 'Final Net Out-of-Pocket:' : 'Final Net Payout Received:'}
-                  </span>
-                  <span className="font-mono text-emerald-800 text-base sm:text-lg">
-                    {sourceSymbol}
-                    {actionType === 'buy'
-                      ? calculation.totalMoneyToPay.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-                      : calculation.netInHand.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  </span>
+                <div className="text-3xl sm:text-4xl font-black font-mono text-white">
+                  ₹
+                  {bundleCalculation.grandTotalInr.toLocaleString(undefined, {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}
                 </div>
               </div>
 
-              {/* Total Money To Pay & Money In Hand Cards (Positioned Directly Below Out-of-Pocket) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-6 pt-5 border-t border-slate-100">
-                {/* Total Money to Pay */}
-                <div className="bg-slate-900 text-white rounded-xl p-4 flex flex-col justify-between shadow-xs">
-                  <div>
-                    <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">
-                      {actionType === 'buy' ? 'Total Money To Pay' : 'Total Cash Handed Over'}
-                    </span>
-                    <span className="text-xl sm:text-2xl font-black font-mono tracking-tight text-white mt-1 block">
-                      {sourceSymbol}
-                      {calculation.totalMoneyToPay.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </span>
-                  </div>
-                  <span className="text-[11px] text-slate-400 mt-2 block">
-                    {actionType === 'buy'
-                      ? `Base Conversion + GST + Fees in ${sourceCurrency}`
-                      : `Total Face Value in ${sourceCurrency}`}
-                  </span>
+              <div className="text-xs font-mono text-slate-300 space-y-1 sm:text-right border-t sm:border-t-0 pt-2 sm:pt-0 border-slate-800">
+                <div>
+                  Base Currency Cost: ₹
+                  {bundleCalculation.totalBaseInr.toLocaleString(undefined, {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}
                 </div>
-
-                {/* Total Money in Your Hand */}
-                <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex flex-col justify-between shadow-xs">
-                  <div>
-                    <span className="text-[11px] font-semibold text-emerald-800 uppercase tracking-wider block">
-                      {actionType === 'buy' ? 'Total Money In Your Hand' : 'Net Cash You Receive in Hand'}
-                    </span>
-                    <span className="text-xl sm:text-2xl font-black font-mono tracking-tight text-emerald-900 mt-1 block">
-                      {targetSymbol}
-                      {calculation.netInHand >= 1000
-                        ? Math.round(calculation.netInHand).toLocaleString()
-                        : calculation.netInHand.toFixed(2)}
-                    </span>
-                  </div>
-                  <span className="text-[11px] text-emerald-700 mt-2 block">
-                    {actionType === 'buy'
-                      ? `Foreign Cash Received in ${targetCurrency}`
-                      : `Final Net Cash Payout after deductions`}
-                  </span>
+                <div>
+                  Handling + GST + Other: ₹
+                  {(
+                    (Number(bundleServiceFee) || 0) +
+                    (Number(bundleGst) || 0) +
+                    (Number(bundleOtherCharges) || 0)
+                  ).toFixed(2)}
                 </div>
               </div>
             </div>
-          </div>
 
-          {/* 2. DEALER MARKUP & LOSS ANALYSIS (Full Width Directly Below) */}
-          <div className="w-full space-y-4">
-            <div className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-xs space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+            {/* Bundle Dealer Markup & Spread Loss Analysis Card */}
+            <div className="rounded-xl bg-amber-50/70 border border-amber-200/80 p-4 sm:p-5 space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-amber-200/60">
                 <div className="flex items-center gap-2">
-                  <TrendingDown className="w-5 h-5 text-amber-600" />
-                  <h3 className="text-base font-bold text-slate-900">
-                    Dealer Markup & Loss Analysis
+                  <TrendingDown className="w-4 h-4 sm:w-5 sm:h-5 text-amber-700" />
+                  <h3 className="text-sm font-bold text-amber-950">
+                    Bundle Dealer Markup & Spread Loss Analysis
                   </h3>
                 </div>
-                <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200/60">
-                  Pure Spread Only
+                <span className="text-[10px] sm:text-xs font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300">
+                  Pure Spread Only (No GST/Fees)
                 </span>
               </div>
 
-              {/* Pure Spread Loss Card */}
-              <div className="p-4 rounded-xl bg-amber-50/60 border border-amber-200/70">
-                <div className="text-xs font-semibold text-amber-900 mb-1 flex items-center justify-between">
-                  <span>{actionType === 'buy' ? 'Pure Conversion Spread Loss' : 'Payout Shortfall / Loss'}</span>
-                  <span className="font-mono font-bold">
-                    {calculation.isFavorable
-                      ? '(Better than Interbank)'
-                      : `(-${calculation.pureSpreadPercent.toFixed(2)}%)`}
-                  </span>
-                </div>
-                
-                <div className="text-2xl font-black font-mono text-amber-950 my-1">
-                  {calculation.isFavorable ? (
-                    <span className="text-emerald-700">+ Favorable Exchange Rate</span>
-                  ) : (
-                    <span>
-                      - {actionType === 'buy' ? sourceSymbol : targetSymbol}
-                      {calculation.pureSpreadLoss >= 1000
-                        ? Math.round(calculation.pureSpreadLoss).toLocaleString()
-                        : calculation.pureSpreadLoss.toFixed(2)}
-                    </span>
-                  )}
-                </div>
-
-                <p className="text-[11px] text-amber-800/80 leading-relaxed">
-                  Based purely on the quoted exchange rate vs the live interbank reference (
-                  {liveInterbankRate > 0 ? liveInterbankRate.toFixed(2) : '--'}
-                  ). This measures pure conversion friction <strong>without GST or service charges</strong>.
-                </p>
-              </div>
-
-              {/* Spread comparison table */}
-              <div className="text-xs space-y-2 pt-1 font-mono">
-                <div className="flex justify-between text-slate-600">
-                  <span>Interbank Fair Cost (Pure Rate):</span>
-                  <span className="font-semibold text-slate-800">
-                    {actionType === 'buy'
-                      ? `${sourceSymbol}${calculation.fairSourceRequired.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${sourceCurrency}`
-                      : `${targetSymbol}${calculation.fairTargetPayout >= 1000 ? Math.round(calculation.fairTargetPayout).toLocaleString() : calculation.fairTargetPayout.toFixed(2)} ${targetCurrency}`}
-                  </span>
-                </div>
-
-                <div className="flex justify-between text-slate-600">
-                  <span>Dealer Spread Margin:</span>
-                  <span className={`font-semibold ${calculation.isFavorable ? 'text-emerald-700' : 'text-amber-700'}`}>
-                    {calculation.isFavorable ? '+' : '-'}
-                    {calculation.pureSpreadPercent.toFixed(2)}% {calculation.isFavorable ? 'favorable' : 'deficit'}
-                  </span>
-                </div>
-              </div>
-
-              {/* Vietnam Travel Tips & Cost Breakdown Comparison Table */}
-              <div className="mt-4 pt-4 border-t border-slate-100">
-                <div className="bg-slate-50 rounded-xl p-4 border border-slate-200/80 text-xs text-slate-600 space-y-3">
-                  <div className="flex items-center gap-1.5 font-bold text-slate-800 text-xs">
-                    <Info className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span>💡 Travel Note Advice</span>
-                  </div>
-
-                  {/* Cost Breakdown by Exchange Method Table */}
-                  <div>
-                    <h4 className="font-bold text-slate-800 mb-2">Cost Breakdown by Exchange Method</h4>
-                    <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-                      <table className="w-full text-left text-[11px] border-collapse min-w-[500px]">
-                        <thead className="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
-                          <tr>
-                            <th className="py-2 px-2.5">Exchange Venue</th>
-                            <th className="py-2 px-2.5">Direct Fees / Commission</th>
-                            <th className="py-2 px-2.5">Exchange Rate Spread (Loss vs Market)</th>
-                            <th className="py-2 px-2.5">Best Use Case</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          <tr>
-                            <td className="py-2 px-2.5 font-semibold text-slate-900">
-                              Licensed Gold / Jewelry Shops <span className="text-[10px] text-slate-400 font-normal block">(e.g., Ha Trung in Hanoi, Ben Thanh / Ha Tam in HCMC)</span>
+              {/* Per-Currency Breakdown Table */}
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-amber-950 mb-2">
+                  Spread Breakdown by Selected Currency
+                </h4>
+                <div className="overflow-x-auto rounded-lg border border-amber-200/80 bg-white/90 shadow-2xs">
+                  <table className="w-full text-left text-xs border-collapse min-w-[500px]">
+                    <thead className="bg-amber-100/70 text-amber-900 text-[11px] font-semibold border-b border-amber-200">
+                      <tr>
+                        <th className="py-2 px-3">Currency Item</th>
+                        <th className="py-2 px-3">Target Desired</th>
+                        <th className="py-2 px-3">Quoted Base (₹)</th>
+                        <th className="py-2 px-3">Fair Benchmark (₹)</th>
+                        <th className="py-2 px-3 text-right">Spread / Loss Amount & %</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-amber-100 text-slate-700 font-mono text-xs">
+                      {bundleCalculation.itemsWithCost.map((item, idx) => {
+                        const curr = CURRENCIES.find((c) => c.code === item.currency);
+                        const isFav = item.itemLoss <= 0;
+                        return (
+                          <tr key={item.id || idx} className="hover:bg-amber-50/50">
+                            <td className="py-2 px-3 font-sans font-bold text-slate-800">
+                              {curr?.flag} {item.currency}
                             </td>
-                            <td className="py-2 px-2.5 text-emerald-700 font-medium">0% (No fees)</td>
-                            <td className="py-2 px-2.5 text-emerald-700 font-semibold">0.2% – 1% <span className="text-[10px] text-slate-400 font-normal block">(Closest to official market rate)</span></td>
-                            <td className="py-2 px-2.5 text-slate-600">Best overall value for exchanging USD cash.</td>
-                          </tr>
-                          <tr>
-                            <td className="py-2 px-2.5 font-semibold text-slate-900">
-                              Local Banks <span className="text-[10px] text-slate-400 font-normal block">(Vietcombank, BIDV, Techcombank)</span>
+                            <td className="py-2 px-3 text-slate-800">
+                              {curr?.symbol}
+                              {item.targetAmount.toLocaleString()}
                             </td>
-                            <td className="py-2 px-2.5 text-slate-700">0% – 1% <span className="text-[10px] text-slate-400 font-normal block">(usually built into the buy rate)</span></td>
-                            <td className="py-2 px-2.5 text-amber-700 font-medium">1% – 2.5%</td>
-                            <td className="py-2 px-2.5 text-slate-600">Safe, official receipt provided; requires passport.</td>
+                            <td className="py-2 px-3 font-semibold text-slate-900">
+                              ₹
+                              {item.inrCost.toLocaleString(undefined, {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              })}
+                            </td>
+                            <td className="py-2 px-3 text-slate-600">
+                              ₹
+                              {item.fairCost.toLocaleString(undefined, {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              })}
+                            </td>
+                            <td className="py-2 px-3 text-right font-bold">
+                              {isFav ? (
+                                <span className="text-emerald-700">Fair / Favorable</span>
+                              ) : (
+                                <span className="text-amber-800">
+                                  - ₹
+                                  {item.itemLoss.toLocaleString(undefined, {
+                                    minimumFractionDigits: 2,
+                                    maximumFractionDigits: 2,
+                                  })}
+                                  <span className="text-[11px] text-amber-700 ml-1">
+                                    (-{item.itemLossPct.toFixed(2)}%)
+                                  </span>
+                                </span>
+                              )}
+                            </td>
                           </tr>
-                          <tr>
-                            <td className="py-2 px-2.5 font-semibold text-slate-900">Airport Exchange Booths</td>
-                            <td className="py-2 px-2.5 text-slate-700">Usually 0% declared fee</td>
-                            <td className="py-2 px-2.5 text-rose-700 font-semibold">3% – 6% <span className="text-[10px] text-slate-400 font-normal block">(Poor rates)</span></td>
-                            <td className="py-2 px-2.5 text-slate-600">Only exchange $20–$50 for immediate transport.</td>
-                          </tr>
-                          <tr>
-                            <td className="py-2 px-2.5 font-semibold text-slate-900">Hotels & Tour Desks</td>
-                            <td className="py-2 px-2.5 text-slate-700">Usually 0% declared fee</td>
-                            <td className="py-2 px-2.5 text-rose-800 font-semibold">4% – 7% <span className="text-[10px] text-slate-400 font-normal block">(Worst rates)</span></td>
-                            <td className="py-2 px-2.5 text-slate-600">Emergency convenience only.</td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-
-                  {/* Hidden Penalties to Watch Out For */}
-                  <div className="pt-2 border-t border-slate-200/60 space-y-2">
-                    <h4 className="font-bold text-slate-800">Hidden "Penalties" to Watch Out For</h4>
-                    <p className="text-[11px] text-slate-600">
-                      While you won't see a surcharge line item on a bill, currency changers in Vietnam strictly adjust rates based on banknote quality:
-                    </p>
-                    <ul className="list-disc pl-4 space-y-1 text-[11px] text-slate-600">
-                      <li>
-                        <strong>Denomination Penalty:</strong> $100 and $50 notes fetch the highest exchange rates. $1, $5, $10, and $20 notes often receive a 1% to 3% lower exchange rate because they are costlier for local vendors to handle.
-                      </li>
-                      <li>
-                        <strong>Condition / Tear Penalty:</strong> Bills must be crisp and clean. Any ink marks, stamps, tears, folds, or old series notes (especially pre-2013 $100 bills) will either be rejected outright or penalized with a 2%–5% cut.
-                      </li>
-                    </ul>
-                  </div>
-
-                  {/* Alternative: Using ATMs in Vietnam */}
-                  <div className="pt-2 border-t border-slate-200/60 space-y-1.5">
-                    <h4 className="font-bold text-slate-800">Alternative: Using ATMs in Vietnam</h4>
-                    <p className="text-[11px] text-slate-600">
-                      If you withdraw VND directly from an ATM using an international debit/forex card:
-                    </p>
-                    <ul className="list-disc pl-4 space-y-1 text-[11px] text-slate-600">
-                      <li>
-                        <strong>Local ATM Operator Fee:</strong> 20,000 to 55,000 VND (~$0.80 – $2.20 USD) per transaction (some banks like VPBank or TPBank may charge zero).
-                      </li>
-                      <li>
-                        <strong>Dynamic Currency Conversion (DCC):</strong> Always select <em>"Decline Conversion"</em> / <em>"Charge in VND"</em> at the ATM screen so your card's base network rate applies.
-                      </li>
-                    </ul>
-                  </div>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
               </div>
+
+              {/* Combined Total Spread with Amount & Percentage */}
+              <div className="p-3.5 sm:p-4 rounded-xl bg-white/95 border border-amber-300/80 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <span className="text-xs font-bold text-amber-950 uppercase tracking-wider block">
+                    Total Pure Conversion Spread Loss
+                  </span>
+                  <div className="text-2xl sm:text-3xl font-black font-mono text-amber-950 mt-0.5">
+                    {bundleCalculation.isFavorable ? (
+                      <span className="text-emerald-700">+ Favorable Exchange Package</span>
+                    ) : (
+                      <span>
+                        - ₹
+                        {bundleCalculation.pureSpreadLoss.toLocaleString(undefined, {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}
+                        <span className="text-sm sm:text-base font-bold ml-2 text-amber-800">
+                          (-{bundleCalculation.pureSpreadPercent.toFixed(2)}%)
+                        </span>
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="text-[11px] text-amber-800/90 max-w-xs sm:text-right font-sans">
+                  Combined conversion friction across all currencies in the bundle without taxes or handling fees.
+                </div>
+              </div>
+
+              {/* Fair Benchmark and Quoted Base Total Displayed at Bottom */}
+              <div className="p-3 rounded-lg bg-amber-100/60 border border-amber-200 text-xs font-mono text-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center justify-between sm:justify-start gap-2">
+                  <span className="text-slate-600">Interbank Fair Benchmark:</span>
+                  <strong className="text-slate-900 text-sm">
+                    ₹
+                    {bundleCalculation.totalFairInr.toLocaleString(undefined, {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
+                  </strong>
+                </div>
+                <div className="flex items-center justify-between sm:justify-end gap-2 border-t sm:border-t-0 pt-1.5 sm:pt-0 border-amber-200">
+                  <span className="text-slate-600">Quoted Base Total:</span>
+                  <strong className="text-slate-900 text-sm">
+                    ₹
+                    {bundleCalculation.totalBaseInr.toLocaleString(undefined, {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
+                  </strong>
+                </div>
+              </div>
+
+              <p className="text-[11px] text-amber-800/80 leading-relaxed pt-0.5">
+                This breakdown measures each currency's pure dealer margin versus live interbank exchange rates, isolating currency conversion loss from dealer handling and GST.
+              </p>
             </div>
-          </div>
-        </div>
+          </section>
+        )}
 
-        {/* ================= STEP 3: QUICK POCKET CONVERTER ================= */}
-        <section className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-xs">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 mb-4 border-b border-slate-100">
+        {/* TAB 3: QUICK POCKET CONVERTER */}
+        {activeTab === 'quick' && (
+          <section className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-xs max-w-xl mx-auto space-y-5">
             <div>
               <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                <Coins className="w-5 h-5 text-emerald-600" />
-                <span>Quick Pocket Converter</span>
+                <Calculator className="w-5 h-5 text-emerald-600" />
+                Quick Street Pocket Converter
               </h2>
-              <p className="text-xs text-slate-500">
-                Instant street calculator using current live market rates for day-to-day shopping.
+              <p className="text-xs text-slate-600">
+                Instant calculations for day-to-day shopping and street food in Vietnam.
               </p>
             </div>
 
-            {/* Quick Amount Chips */}
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {[50000, 100000, 200000, 500000, 1000000].map(val => (
-                <button
-                  key={val}
-                  onClick={() => {
-                    setPocketAmount(val);
-                    setPocketFrom('VND');
-                    setPocketTo('INR');
-                  }}
-                  className="px-2 py-1 text-[11px] font-mono font-medium rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors border border-slate-200"
-                >
-                  {(val / 1000).toFixed(0)}k ₫
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
-            
-            {/* Input From */}
-            <div className="md:col-span-5 bg-slate-50 p-3.5 rounded-xl border border-slate-200/80">
-              <div className="flex justify-between items-center mb-1">
-                <span className="text-xs font-semibold text-slate-600 uppercase">You Have</span>
-                <select
-                  value={pocketFrom}
-                  onChange={(e) => setPocketFrom(e.target.value)}
-                  className="bg-white border border-slate-300 rounded px-2 py-0.5 text-xs font-bold text-slate-800"
-                >
-                  {CURRENCIES.map(c => (
-                    <option key={c.code} value={c.code}>{c.code}</option>
-                  ))}
-                </select>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+                  Amount
+                </label>
+                <input
+                  type="number"
+                  value={quickAmount}
+                  onChange={(e) => setQuickAmount(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-base font-mono font-bold text-slate-800 focus:bg-white focus:outline-emerald-500"
+                />
               </div>
-              <input
-                type="number"
-                value={pocketAmount}
-                onChange={(e) => setPocketAmount(Math.max(0, parseFloat(e.target.value) || 0))}
-                className="w-full text-xl font-bold font-mono text-slate-900 bg-transparent outline-hidden"
-                placeholder="0"
-              />
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+                    From
+                  </label>
+                  <select
+                    value={quickFrom}
+                    onChange={(e) => setQuickFrom(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-2 py-2 text-sm font-bold text-slate-800 focus:bg-white"
+                  >
+                    {CURRENCIES.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.code}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+                    To
+                  </label>
+                  <select
+                    value={quickTo}
+                    onChange={(e) => setQuickTo(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-2 py-2 text-sm font-bold text-slate-800 focus:bg-white"
+                  >
+                    {CURRENCIES.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.code}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
             </div>
 
-            {/* Swap Button */}
-            <div className="md:col-span-2 flex justify-center">
+            {/* Quick Result Box */}
+            <div className="p-4 rounded-xl bg-slate-900 text-white flex items-center justify-between">
+              <div>
+                <span className="text-xs font-semibold text-slate-400 block">Converted Interbank Yield</span>
+                <div className="text-2xl font-black font-mono mt-0.5">
+                  {(
+                    (Number(quickAmount) || 0) * getInterbankFairRate(quickFrom, quickTo)
+                  ).toLocaleString(undefined, {
+                    minimumFractionDigits: quickTo === 'VND' ? 0 : 2,
+                    maximumFractionDigits: quickTo === 'VND' ? 0 : 2,
+                  })}{' '}
+                  <span className="text-emerald-400 font-sans text-sm">{quickTo}</span>
+                </div>
+              </div>
+
               <button
-                type="button"
                 onClick={() => {
-                  const t = pocketFrom;
-                  setPocketFrom(pocketTo);
-                  setPocketTo(t);
+                  const temp = quickFrom;
+                  setQuickFrom(quickTo);
+                  setQuickTo(temp);
                 }}
-                className="p-3 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 transition-colors cursor-pointer"
-                title="Swap pocket converter currencies"
+                className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition cursor-pointer"
+                title="Swap currencies"
               >
-                <ArrowLeftRight className="w-4 h-4 text-emerald-600" />
+                <ArrowRightLeft className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Output To */}
-            <div className="md:col-span-5 bg-emerald-50/70 p-3.5 rounded-xl border border-emerald-200/80">
-              <div className="flex justify-between items-center mb-1">
-                <span className="text-xs font-semibold text-emerald-800 uppercase">Equals Approx</span>
-                <select
-                  value={pocketTo}
-                  onChange={(e) => setPocketTo(e.target.value)}
-                  className="bg-white border border-emerald-300 rounded px-2 py-0.5 text-xs font-bold text-emerald-800"
-                >
-                  {CURRENCIES.map(c => (
-                    <option key={c.code} value={c.code}>{c.code}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="text-xl font-bold font-mono text-emerald-950 truncate">
-                {CURRENCIES.find(c => c.code === pocketTo)?.symbol}
-                {pocketResult >= 1000 ? Math.round(pocketResult).toLocaleString() : pocketResult.toFixed(2)}
+            {/* Handy Street Shortcuts */}
+            <div className="space-y-2 pt-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Quick Travel Presets (VND)
+              </span>
+              <div className="flex flex-wrap gap-2 text-xs">
+                {[
+                  { label: '50k (Pho/Meal)', val: 50000 },
+                  { label: '100k (Grab Taxi)', val: 100000 },
+                  { label: '250k (Tourist SIM)', val: 250000 },
+                  { label: '500k (Daily Budget)', val: 500000 },
+                  { label: '1M VND', val: 1000000 },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    onClick={() => {
+                      setQuickFrom('VND');
+                      setQuickTo('INR');
+                      setQuickAmount(preset.val.toString());
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium transition cursor-pointer"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
               </div>
             </div>
-          </div>
-        </section>
-
+          </section>
+        )}
       </main>
 
-      {/* ================= FOOTER ================= */}
-      <footer className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 mt-12 text-center text-xs text-slate-400">
-        <p>My Travel Forex Calculator • Personal Travel Utility for India & Vietnam</p>
-        <p className="mt-1 text-[11px] text-slate-400">
-          Rates refresh from live interbank data. Verify local shop licenses and physical banknote authenticity before completing currency transactions.
-        </p>
+      {/* Clean Light-Themed Footer */}
+      <footer className="max-w-6xl mx-auto px-4 sm:px-6 pt-10 text-center text-xs text-slate-600">
+        <p>© 2026 My Travel Forex Calculator • Built for Vietnam & Global Travel Budgeting</p>
       </footer>
     </div>
   );
